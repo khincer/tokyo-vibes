@@ -1,0 +1,163 @@
+<script setup lang="ts">
+import { Head, Link, useForm } from '@inertiajs/vue3';
+import { ref } from 'vue';
+import StorefrontLayout from '../../layouts/StorefrontLayout.vue';
+import { formatMoney } from '../../lib/format-money';
+import { openStoreCart, overlayHeaders } from '../cart/cart-overlay';
+import type { CatalogProduct } from './catalog.types';
+import ProductMedia from './ProductMedia.vue';
+
+const props = defineProps<{ product: CatalogProduct; currency: string; status?: string | null }>();
+
+const selectedOption = ref('');
+const form = useForm({
+    product_id: props.product.id,
+    variant_id: null as number | null,
+    quantity: 1,
+});
+
+function addToCart() {
+    const variant = props.product.variants.find(({ id }) => String(id) === selectedOption.value);
+    if (!variant && (props.product.requires_variant || selectedOption.value !== '')) {
+        form.setError('variant_id', 'Choose an available option.');
+        return;
+    }
+
+    form.variant_id = variant?.id ?? null;
+    form.post('/cart/items', {
+        headers: overlayHeaders,
+        preserveScroll: true,
+        onSuccess: (page) => {
+            if (!page.props.status) openStoreCart();
+        },
+    });
+}
+</script>
+
+<template>
+    <Head :title="product.name" />
+    <StorefrontLayout current="product">
+        <Link
+            href="/products"
+            class="mb-4 inline-flex min-h-11 items-center gap-2 rounded-lg pr-2 text-sm font-semibold text-shop-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-shop-accent sm:mb-6"
+        >
+            <svg
+                aria-hidden="true"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+                class="size-4"
+            >
+                <path d="M16 10H5m4-4-4 4 4 4" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            Back to shop
+        </Link>
+        <div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:gap-12">
+            <div class="overflow-hidden rounded-2xl border border-shop-line">
+                <ProductMedia :src="product.image_path" :alt="product.name" eager />
+            </div>
+            <section class="min-w-0 rounded-2xl border border-shop-line bg-shop-surface p-5 sm:p-8">
+                <h1 class="text-3xl leading-tight font-semibold tracking-tight wrap-break-word sm:text-4xl">
+                    {{ product.name }}
+                </h1>
+                <p class="mt-3 text-xl font-semibold text-shop-accent tabular-nums">
+                    {{ formatMoney(product.price_cents, currency) }}
+                </p>
+                <p
+                    v-if="product.description"
+                    class="mt-4 leading-relaxed wrap-break-word whitespace-pre-line text-shop-muted"
+                >
+                    {{ product.description }}
+                </p>
+                <div class="mt-6 border-t border-shop-line pt-5">
+                    <div role="status">
+                        <p v-if="status" class="mb-4 rounded-lg bg-shop-tint px-3 py-2 text-sm text-shop-ink">
+                            {{ status }}
+                        </p>
+                    </div>
+                    <p v-if="product.requires_variant && product.variants.length === 0" class="font-semibold">
+                        This product is currently unavailable.
+                    </p>
+                    <form v-else class="grid gap-4" @submit.prevent="addToCart">
+                        <div v-if="product.variants.length" class="grid gap-1.5">
+                            <label for="variant" class="text-sm font-semibold">
+                                Option
+                                <span v-if="!product.requires_variant" class="font-normal text-shop-muted"
+                                    >(optional)</span
+                                >
+                            </label>
+                            <select
+                                id="variant"
+                                v-model="selectedOption"
+                                name="variant_id"
+                                :required="product.requires_variant"
+                                :aria-invalid="form.errors.variant_id ? 'true' : undefined"
+                                :aria-describedby="form.errors.variant_id ? 'variant-error' : undefined"
+                                class="min-h-11 w-full rounded-lg border border-shop-control bg-shop-surface px-3 text-shop-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-shop-accent"
+                            >
+                                <option value="" :disabled="product.requires_variant">
+                                    {{ product.requires_variant ? 'Choose an option' : 'No option' }}
+                                </option>
+                                <option
+                                    v-for="variant in product.variants"
+                                    :key="variant.id"
+                                    :value="String(variant.id)"
+                                >
+                                    {{ variant.name }}
+                                </option>
+                            </select>
+                            <p
+                                v-if="form.errors.variant_id"
+                                id="variant-error"
+                                role="alert"
+                                class="text-sm text-shop-error"
+                            >
+                                {{ form.errors.variant_id }}
+                            </p>
+                        </div>
+                        <div class="grid justify-items-start gap-1.5">
+                            <label for="quantity" class="text-sm font-semibold">Quantity</label>
+                            <input
+                                id="quantity"
+                                v-model.number="form.quantity"
+                                type="number"
+                                name="quantity"
+                                inputmode="numeric"
+                                min="1"
+                                max="99"
+                                step="1"
+                                required
+                                :aria-invalid="form.errors.quantity ? 'true' : undefined"
+                                :aria-describedby="form.errors.quantity ? 'quantity-error' : undefined"
+                                class="min-h-11 w-24 rounded-lg border border-shop-control bg-shop-surface px-3 tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-shop-accent"
+                            />
+                            <p
+                                v-if="form.errors.quantity"
+                                id="quantity-error"
+                                role="alert"
+                                class="text-sm text-shop-error"
+                            >
+                                {{ form.errors.quantity }}
+                            </p>
+                        </div>
+                        <p
+                            v-if="form.errors.product_id"
+                            role="alert"
+                            class="rounded-lg bg-shop-error-bg p-3 text-sm text-shop-error"
+                        >
+                            {{ form.errors.product_id }}
+                        </p>
+                        <button
+                            type="submit"
+                            :disabled="form.processing"
+                            class="inline-flex min-h-12 w-full cursor-pointer items-center justify-center rounded-lg bg-shop-accent px-5 py-2.5 font-semibold text-white hover:bg-shop-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-shop-accent disabled:cursor-wait disabled:opacity-70"
+                        >
+                            {{ form.processing ? 'Adding to cart…' : 'Add to cart' }}
+                        </button>
+                    </form>
+                </div>
+            </section>
+        </div>
+    </StorefrontLayout>
+</template>

@@ -1,0 +1,21 @@
+@import 'tailwindcss';
+
+@source '../js';
+
+@source not '../../src';
+@source not '../../storage';
+@source not '../../target';
+
+@theme {
+    --color-shop-canvas: #f7f8fc;
+    --color-shop-surface: #fff;
+    --color-shop-tint: #fff1f2;
+    --color-shop-line: #dce2ef;
+    --color-shop-control: #838fa9;
+    --color-shop-ink: #090806;
+    --color-shop-muted: #53617b;
+    --color-shop-accent: #dc111e;
+    --color-shop-accent-hover: #ad0a16;
+    --color-shop-error: #922a36;
+    --color-shop-error-bg: #fff2f3;
+}
