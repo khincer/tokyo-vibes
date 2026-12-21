@@ -55,7 +55,7 @@ pub struct CatalogFilters {
     status: Option<String>,
     sort: Option<String>,
     #[serde(skip_serializing)]
-    page: Option<u32>,
+    page: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -63,6 +63,15 @@ struct Pagination {
     page: u64,
     last_page: u64,
     total: u64,
+    from: u64,
+    to: u64,
+}
+
+#[derive(Serialize)]
+struct VisibilityCounts {
+    all: u64,
+    active: u64,
+    inactive: u64,
 }
 
 pub async fn index(Query(filters): Query<CatalogFilters>) -> laravel::Result<Page> {
@@ -87,23 +96,48 @@ pub(super) async fn product_index(
         .filter(|value| matches!(value.as_str(), "recent" | "name"))
         .or_else(|| admin.then(|| "recent".into()));
 
+    let counts = if admin {
+        Some(visibility_counts(&mut filters).await?)
+    } else {
+        None
+    };
     let query = product_query(admin, &filters);
     let per_page = if admin { 15 } else { 12 };
     let total = query.clone().count().await?;
     let last_page = total.div_ceil(per_page).max(1);
-    let page = u64::from(filters.page.unwrap_or(1)).clamp(1, last_page);
-    let rows = query
-        .limit(per_page)
-        .offset((page - 1) * per_page)
-        .get::<Product>()
-        .await?;
+    let requested = filters.page.as_deref().and_then(|page| page.parse::<u64>().ok());
+    let page = requested.unwrap_or(1).clamp(1, last_page);
+    let offset = (page - 1) * per_page;
+    let rows = query.limit(per_page).offset(offset).get::<Product>().await?;
+    let to = offset + rows.len() as u64;
+    let from = if rows.is_empty() { 0 } else { offset + 1 };
     let products = product_views(rows, admin).await?;
     let collections = collections::list(admin).await?;
-    let pagination = Pagination { page, last_page, total };
+    let pagination = Pagination {
+        page,
+        last_page,
+        total,
+        from,
+        to,
+    };
     Ok(inertia::render(
         component,
-        props! { products, currency => crate::checkout::CURRENCY, filters, collections, pagination },
+        props! { products, currency => crate::checkout::CURRENCY, filters, collections, pagination, counts },
     ))
+}
+
+/// Counts for every visibility tab, so the chosen tab must not narrow them.
+async fn visibility_counts(filters: &mut CatalogFilters) -> laravel::Result<VisibilityCounts> {
+    let status = filters.status.take();
+    let query = product_query(true, filters);
+    filters.status = status;
+    let all = query.clone().count().await?;
+    let active = query.filter(col("is_active").eq(true)).count().await?;
+    Ok(VisibilityCounts {
+        all,
+        active,
+        inactive: all - active,
+    })
 }
 
 pub async fn show(Params(path): Params<ProductSlug>) -> laravel::Result<Page> {

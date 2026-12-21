@@ -83,7 +83,8 @@ export interface AdminProductsProps {
         status: string | null;
         sort: string | null;
     };
-    pagination: { page: number; last_page: number; total: number };
+    pagination: { page: number; last_page: number; total: number; from: number; to: number };
+    counts: { all: number; active: number; inactive: number };
 }
 
 export interface AdminSlide {

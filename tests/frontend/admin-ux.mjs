@@ -47,11 +47,29 @@ function ordersProps(all, searchParams) {
     const pagination = { page, last_page, total: matching.length, from, to };
     return { orders, counts, filters: { status, search }, pagination };
 }
+function productsProps(all, searchParams, collections) {
+    const filters = Object.fromEntries(['search', 'collection', 'status'].map((k) => [k, searchParams.get(k)]));
+    filters.sort = searchParams.get('sort') ?? 'recent';
+    const found = all.filter(
+        (item) =>
+            item.name.toLowerCase().includes((filters.search ?? '').toLowerCase()) &&
+            (!filters.collection || item.collection_ids.includes(1)),
+    );
+    const active = found.filter((item) => item.is_active).length;
+    const counts = { all: found.length, active, inactive: found.length - active };
+    const matching = found.filter((item) => !filters.status || item.is_active === (filters.status === 'active'));
+    const last_page = Math.max(1, Math.ceil(matching.length / 15));
+    const page = Math.min(Math.max(1, Number(searchParams.get('page') ?? 1)), last_page);
+    const products = matching.slice((page - 1) * 15, page * 15);
+    const from = products.length ? (page - 1) * 15 + 1 : 0;
+    const to = products.length ? from + products.length - 1 : 0;
+    const pagination = { page, last_page, total: matching.length, from, to };
+    return { products, counts, filters, collections, currency: 'NIO', pagination };
+}
 const emptyBoard = () => ({ pending: [], confirmed: [], dispatched: [] });
 function fixture(url, populated) {
     const { pathname, search, searchParams } = new URL(url);
-    const filters = Object.fromEntries(searchParams);
-    const products = populated && !filters.search ? [product] : [];
+    const products = populated ? [product] : [];
     const orders = populated ? [order] : [];
     const collections = populated
         ? [{ id: 1, name: 'Sample group', is_active: true, description: '', slug: 'group' }]
@@ -67,16 +85,7 @@ function fixture(url, populated) {
             },
         ],
         '/admin/orders': ['Orders', ordersProps(orders, searchParams)],
-        '/admin/products': [
-            'Products',
-            {
-                products,
-                filters,
-                collections,
-                currency: 'NIO',
-                pagination: { page: 1, last_page: 1, total: products.length },
-            },
-        ],
+        '/admin/products': ['Products', productsProps(products, searchParams, collections)],
         '/admin/collections': ['Collections', { collections }],
         '/admin/offer': ['Offer', { products, collections, slides: [] }],
     };
@@ -182,7 +191,7 @@ for (const width of [1280, 375])
             assert(!('is_active' in submissions[2]));
             await escape();
             await page.getByRole('searchbox').fill('missing');
-            await button('Apply filters').click();
+            await page.getByRole('searchbox').press('Enter');
             await link('Clear filters').click();
             await page.getByText('Sample tee', { exact: true }).waitFor();
             assert.equal(await page.getByRole('searchbox').inputValue(), '');
@@ -443,6 +452,137 @@ for (const width of [1280, 375])
             await page.reload();
             await page.getByText('No orders yet.').waitFor();
             assert.equal(await link('Clear filters').count(), 0);
+        } finally {
+            await browser.close();
+        }
+    });
+
+for (const width of [1280, 375])
+    test('Products grid at ' + width + 'px', async () => {
+        const browser = await chromium.launch({ channel: 'chrome' });
+        try {
+            const page = await browser.newPage({ viewport: { width, height: 800 }, serviceWorkers: 'block' });
+            page.setDefaultTimeout(5000);
+            const longName = 'Dooms Day 10 - Avengers Doomsday Ensemble with a very long listing name - Black Tee';
+            const items = Array.from({ length: 20 }, (_, index) => ({
+                ...product,
+                id: index + 1,
+                name: index ? 'Tee ' + String(index + 1).padStart(2, '0') : longName,
+                slug: 'tee-' + (index + 1),
+                is_active: index < 18,
+                image_path: index < 2 ? '/admin/products/' + (index + 1) + '/image' : null,
+                collection_ids: index < 3 ? [1] : [],
+            }));
+            const collections = [{ id: 1, name: 'Sample group', is_active: true, description: '', slug: 'group' }];
+            await page.route('**/*', (route) => {
+                const req = route.request();
+                const url = new URL(req.url());
+                if (url.origin !== origin || req.method() !== 'GET') return route.abort();
+                if (!url.pathname.startsWith('/admin')) return route.continue();
+                if (url.pathname.endsWith('/image'))
+                    return route.fulfill({
+                        contentType: 'image/svg+xml',
+                        body: '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="400"><rect width="300" height="400" fill="#2b2e2b"/></svg>',
+                    });
+                const data = {
+                    component: 'Admin/Products',
+                    props: { ...productsProps(items, url.searchParams, collections), errors: {} },
+                    url: url.pathname + url.search,
+                    version: 'test',
+                };
+                if (req.headers()['x-inertia']) return route.fulfill({ json: data, headers: { 'X-Inertia': 'true' } });
+                return route.fulfill({
+                    contentType: 'text/html',
+                    body:
+                        '<meta charset="utf-8"><meta name="viewport" content="width=device-width"><script data-page="app" type="application/json">' +
+                        JSON.stringify(data) +
+                        '</script><div id="app"></div><script type="module" src="/resources/js/app.ts"></script>',
+                });
+            });
+            const link = (name) => page.getByRole('link', { name, exact: true });
+            const search = page.getByRole('searchbox', { name: 'Search products' });
+            const collection = page.getByRole('combobox', { name: 'Collection' });
+            const sort = page.getByRole('combobox', { name: 'Sort by' });
+            const footer = (text) => page.getByText(text, { exact: true }).waitFor();
+            const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+            const params = (expected) =>
+                page.waitForURL((url) => {
+                    const actual = Object.fromEntries(url.searchParams);
+                    return (
+                        JSON.stringify(Object.entries(actual).sort(([a], [b]) => a.localeCompare(b))) ===
+                        JSON.stringify(Object.entries(expected).sort(([a], [b]) => a.localeCompare(b)))
+                    );
+                });
+            const cards = page.getByRole('list', { name: 'Products' }).getByRole('button');
+
+            await page.goto(origin + '/admin/products');
+            await page.getByRole('heading', { level: 1, name: 'Products' }).waitFor();
+            await footer('1–15 of 20 products');
+            assert(await fits());
+            assert.equal(await link('All 20').getAttribute('aria-current'), 'page');
+            assert.equal(await page.getByRole('button', { name: 'Apply filters' }).count(), 0);
+            assert.equal(await cards.count(), 15);
+            const boxes = [];
+            for (let index = 0; index < 6; index++) boxes.push(await cards.nth(index).boundingBox());
+            const columns = width === 1280 ? 5 : 2;
+            assert.equal(boxes.filter((box) => box.y === boxes[0].y).length, columns);
+            const first = cards.first();
+            assert.equal(await first.getAttribute('title'), longName);
+            assert.match(await first.innerText(), /C\$12\.50/);
+            assert.match(await first.innerText(), /Visible/);
+            assert((await page.getByRole('button', { name: longName }).count()) === 1);
+            const image = first.locator('img');
+            assert.equal(await image.evaluate((el) => getComputedStyle(el).objectFit), 'contain');
+            const name = first.getByText(longName);
+            assert(await name.evaluate((el) => el.clientHeight <= parseFloat(getComputedStyle(el).lineHeight) * 2 + 1));
+            if (process.env.SHOT_DIR)
+                await page.screenshot({
+                    path: process.env.SHOT_DIR + '/products-grid-' + width + '.png',
+                    fullPage: true,
+                });
+
+            await first.press('Enter');
+            await page.getByRole('dialog').waitFor();
+            await page.keyboard.press('Escape');
+            await page.getByRole('dialog').waitFor({ state: 'hidden' });
+
+            await link('Next').press('Enter');
+            await params({ sort: 'recent', page: '2' });
+            await footer('16–20 of 20 products');
+            assert.equal(await link('Next').count(), 0);
+
+            await link('Hidden 2').press('Enter');
+            await params({ sort: 'recent', status: 'inactive' });
+            await footer('1–2 of 2 products');
+            assert.match(await cards.first().innerText(), /Hidden/);
+            await link('All 20').click();
+            await footer('1–15 of 20 products');
+
+            await collection.focus();
+            await collection.selectOption('group');
+            await params({ sort: 'recent', collection: 'group' });
+            await footer('1–3 of 3 products');
+            assert(await collection.evaluate((el) => el === document.activeElement));
+            await sort.selectOption('name');
+            await params({ sort: 'name', collection: 'group' });
+            await search.fill('Tee 0');
+            assert.equal(new URL(page.url()).searchParams.get('search'), null);
+            await search.press('Enter');
+            await params({ sort: 'name', collection: 'group', search: 'Tee 0' });
+            await footer('1–2 of 2 products');
+            assert.equal(await link('All 2').getAttribute('aria-current'), 'page');
+            await link('Visible 2').click();
+            await params({ sort: 'name', collection: 'group', search: 'Tee 0', status: 'active' });
+            assert.equal(await search.inputValue(), 'Tee 0');
+            assert.equal(await collection.inputValue(), 'group');
+
+            await search.fill('nobody');
+            await search.press('Enter');
+            await page.getByText('No products match these filters.').waitFor();
+            await link('Clear filters').click();
+            await footer('1–15 of 20 products');
+            assert.equal(await search.inputValue(), '');
+            assert(await fits());
         } finally {
             await browser.close();
         }
