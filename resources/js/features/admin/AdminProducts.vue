@@ -1,5 +1,5 @@
 ﻿<script setup lang="ts">
-import { Head, Link, router } from '@inertiajs/vue3';
+import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import { computed, ref, watch } from 'vue';
 import { formatMoney } from '../../lib/format-money';
 import AdminDialog from './AdminDialog.vue';
@@ -15,7 +15,7 @@ const search = ref('');
 const collection = ref('');
 const status = ref('');
 const sort = ref('recent');
-const editorOpen = ref(false);
+const editorOpen = ref(new URLSearchParams(usePage().url.split('?')[1]).get('create') === '1');
 const selectedId = ref<number | null>(null);
 const notice = ref('');
 const selected = computed(() => props.products.find((product) => product.id === selectedId.value));
@@ -112,7 +112,9 @@ watch(selected, (product) => {
             </label>
             <div class="flex flex-wrap gap-2">
                 <button type="submit" :class="secondaryButton">Apply filters</button>
-                <Link v-if="isFiltered" href="/admin/products" :class="secondaryButton">Clear</Link>
+                <Link v-if="isFiltered && products.length" href="/admin/products" :class="secondaryButton"
+                    >Clear filters</Link
+                >
             </div>
         </form>
 
@@ -123,6 +125,7 @@ watch(selected, (product) => {
             {{
                 isFiltered ? 'No products match these filters.' : 'No products yet. Add a product to start the catalog.'
             }}
+            <Link v-if="isFiltered" href="/admin/products" :class="[secondaryButton, 'ml-2']">Clear filters</Link>
         </p>
         <ul v-else class="grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
             <li v-for="product in products" :key="product.id" class="min-w-0">

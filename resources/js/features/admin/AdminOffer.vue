@@ -6,6 +6,7 @@ import AdminFieldError from './AdminFieldError.vue';
 import AdminShell from './AdminShell.vue';
 import type { AdminSlide, AdminSlideTarget } from './admin.types';
 import {
+    dialogActions,
     checkboxClass,
     dangerButton,
     fieldClass,
@@ -32,6 +33,9 @@ const form = useForm({
 const removal = useForm({});
 const ordered = computed(() => [...props.slides].sort((a, b) => a.sort_order - b.sort_order || a.id - b.id));
 const hasTargets = computed(() => props.products.length + props.collections.length > 0);
+const hasVisibleTargets = computed(
+    () => props.products.some((item) => item.is_active) || props.collections.some((item) => item.is_active),
+);
 const maxPosition = 10_000;
 const nextPosition = computed(() => Math.min(maxPosition, (ordered.value.at(-1)?.sort_order ?? 0) + 10));
 
@@ -93,7 +97,7 @@ function remove() {
                 <p class="mt-2 text-shop-muted">Feature products or collections at the top of the Offer page.</p>
             </div>
             <div class="flex flex-wrap items-center gap-3">
-                <Link href="/" :class="textLink">View homepage</Link>
+                <Link href="/" :class="textLink">Preview storefront</Link>
                 <button v-if="hasTargets" type="button" :class="primaryButton" @click="edit()">Add slide</button>
             </div>
         </div>
@@ -101,13 +105,18 @@ function remove() {
         <p v-if="notice" role="status" class="mt-4 font-semibold text-shop-accent">{{ notice }}</p>
         <div :class="[panelClass, 'mt-6']">
             <p v-if="!hasTargets" class="p-5 text-shop-muted">
-                <Link href="/admin/products" class="font-semibold text-shop-accent underline">Add a product</Link>
-                or a collection before creating a slide.
+                <Link href="/admin/products" :class="textLink">Add a product</Link>
+                or <Link href="/admin/collections" :class="textLink">add a collection</Link> before creating a slide.
             </p>
-            <p v-else-if="!slides.length" class="p-5 text-shop-muted">
+            <p v-else-if="!hasVisibleTargets" class="p-5 text-shop-muted">
+                To display a slide, publish its target in
+                <Link href="/admin/products" :class="textLink">Products</Link> or
+                <Link href="/admin/collections" :class="textLink">Collections</Link>.
+            </p>
+            <p v-if="hasVisibleTargets && !slides.length" class="p-5 text-shop-muted">
                 No slides yet. Add a slide to show the carousel.
             </p>
-            <ol v-else class="divide-y divide-shop-line">
+            <ol v-if="slides.length" class="divide-y divide-shop-line">
                 <li
                     v-for="slide in ordered"
                     :key="slide.id"
@@ -196,7 +205,7 @@ function remove() {
                     Show in carousel
                 </label>
                 <AdminFieldError id="slide-visibility-error" :message="form.errors.is_active" />
-                <div class="flex flex-wrap gap-2">
+                <div :class="dialogActions">
                     <button type="submit" :class="primaryButton" :disabled="form.processing || removal.processing">
                         {{ form.processing ? 'Saving…' : 'Save slide' }}
                     </button>

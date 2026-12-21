@@ -38,6 +38,7 @@ async fn cart_dropdown_uses_private_json_and_mutations_return_to_the_current_sho
         .assert_ok()
         .assert_header("cache-control", "private, no-store")
         .assert_json_path("items.0.quantity", 2)
+        .assert_json_path("currency", "NIO")
         .assert_json_path("totalCents", 2400)
         .assert_json_missing_path("checkoutKey");
     app.get("/cart")
@@ -98,6 +99,8 @@ async fn a_checkout_retry_returns_the_same_private_receipt(app: Application) -> 
         .await?
         .expect("fixture row");
     assert_eq!(total, 2400);
+    app.assert_database_has("orders", serde_json::json!({"currency":"NIO","total_cents":2400}))
+        .await;
     app.get(receipt).with_cookies_from(&first).await.assert_ok();
     app.get(receipt).await.assert_not_found();
     let other_cart = app
@@ -464,7 +467,7 @@ async fn non_admins_cannot_open_admin_dashboard(app: Application) -> laravel::Re
         .await
         .assert_inertia()
         .equals("counts.pending", 0)
-        .has("orders");
+        .has("board");
     Ok(())
 }
 

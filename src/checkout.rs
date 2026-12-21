@@ -1,6 +1,7 @@
 use laravel::db;
 use serde::{Deserialize, Serialize};
 
+pub(crate) const CURRENCY: &str = "NIO";
 const MAX_CART_LINES: usize = 30;
 const MAX_UNIT_PRICE_CENTS: i64 = 100_000_000;
 
@@ -95,7 +96,7 @@ pub(crate) async fn offer(line: &CartLine) -> laravel::Result<Option<Offer>> {
         quantity,
     } = *line;
     let product = db::query!(
-        "SELECT name, price_cents, requires_variant FROM products WHERE id = {product_id} AND is_active FOR SHARE"
+        "SELECT name, price_cents, requires_variant FROM products WHERE id = {product_id} AND currency = 'NIO' AND is_active FOR SHARE"
     )
     .select_one_as::<Product>()
     .await?;
@@ -142,9 +143,9 @@ pub(crate) async fn capture(
     key: &str,
     cart: &[CartLine],
     review: Option<&Review>,
-    currency: &str,
     customer: Customer<'_>,
 ) -> laravel::Result<Capture> {
+    let currency = CURRENCY;
     db::transaction(async |_| {
         if let Some(reference) = existing_reference(session, key).await? {
             return Ok(Capture::Placed(reference));

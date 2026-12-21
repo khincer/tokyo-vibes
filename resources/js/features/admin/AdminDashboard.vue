@@ -1,37 +1,39 @@
 <script setup lang="ts">
 import { Head, Link } from '@inertiajs/vue3';
-import AdminOrderList from './AdminOrderList.vue';
+import { computed } from 'vue';
+import AdminOrderBoard from './AdminOrderBoard.vue';
 import AdminShell from './AdminShell.vue';
-import { orderStatusLabels, type OrderStatus, type OrderSummary } from './admin.types';
-import { panelClass, textLink } from './admin.ui';
+import type { OrderBoard, OrderStatus, OrderSummary } from './admin.types';
+import { panelClass, primaryButton, secondaryButton, textLink } from './admin.ui';
 
-defineProps<{ counts: Record<OrderStatus, number>; orders: OrderSummary[] }>();
+const props = defineProps<{
+    hasProducts: boolean;
+    counts: Record<OrderStatus, number>;
+    board: OrderBoard;
+    closed: OrderSummary[];
+}>();
+
+const open = computed(() => props.counts.pending + props.counts.confirmed + props.counts.dispatched);
+const hasOrders = computed(() => Object.values(props.counts).some((count) => count > 0));
 </script>
 
 <template>
     <Head title="Dashboard" />
     <AdminShell current="dashboard">
-        <h1 class="text-3xl font-semibold tracking-tight sm:text-4xl">Dashboard</h1>
-        <dl class="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-            <div
-                v-for="(label, status) in orderStatusLabels"
-                :key="status"
-                :class="[
-                    panelClass,
-                    'px-4 py-3 sm:px-5',
-                    status === 'pending' ? 'border-shop-control bg-shop-tint' : '',
-                ]"
-            >
-                <dt class="text-sm font-semibold text-shop-muted">{{ label }}</dt>
-                <dd class="mt-1 text-2xl font-semibold tabular-nums">{{ counts[status] }}</dd>
-            </div>
-        </dl>
-        <section class="mt-8" aria-labelledby="recent-orders">
-            <div class="mb-2 flex flex-wrap items-center justify-between gap-x-4">
-                <h2 id="recent-orders" class="text-xl font-semibold">Recent orders</h2>
-                <Link href="/admin/orders" :class="textLink">View all orders</Link>
-            </div>
-            <AdminOrderList :orders="orders" />
+        <div class="flex flex-wrap items-center justify-between gap-4">
+            <h1 class="text-3xl font-semibold tracking-tight sm:text-4xl">
+                {{ open }} open {{ open === 1 ? 'order' : 'orders' }}
+            </h1>
+            <Link v-if="hasProducts" href="/admin/products?create=1" :class="secondaryButton">Add product</Link>
+        </div>
+        <section
+            v-if="!hasProducts"
+            :class="[panelClass, 'mt-6 flex flex-wrap items-center gap-4 p-5']"
+            aria-label="Set up your shop"
+        >
+            <Link href="/admin/products?create=1" :class="primaryButton">Add your first product</Link>
+            <Link href="/" :class="textLink">View storefront</Link>
         </section>
+        <AdminOrderBoard v-if="hasProducts || hasOrders" :counts="counts" :board="board" :closed="closed" />
     </AdminShell>
 </template>

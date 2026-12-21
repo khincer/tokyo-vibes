@@ -6,6 +6,7 @@ import AdminFieldError from './AdminFieldError.vue';
 import AdminShell from './AdminShell.vue';
 import type { AdminCollection } from './admin.types';
 import {
+    dialogActions,
     checkboxClass,
     dangerButton,
     fieldClass,
@@ -21,7 +22,7 @@ const editorOpen = ref(false);
 const selectedId = ref<number>();
 const selected = computed(() => props.collections.find((collection) => collection.id === selectedId.value));
 const notice = ref('');
-const form = useForm({ name: '', description: '', is_active: true, image: null as File | null });
+const form = useForm({ name: '', description: '', is_active: false, image: null as File | null });
 const highlight = useForm({ image: null as File | null });
 const removal = useForm({});
 const highlightInput = ref<HTMLInputElement | null>(null);
@@ -37,7 +38,7 @@ function edit(collection?: AdminCollection) {
     selectedId.value = collection?.id;
     form.name = collection?.name ?? '';
     form.description = collection?.description ?? '';
-    form.is_active = collection?.is_active ?? true;
+    form.is_active = collection?.is_active ?? false;
     form.image = null;
     form.clearErrors();
     highlight.image = null;
@@ -150,7 +151,7 @@ function removeHighlight() {
                 </div>
                 <label class="flex min-h-11 items-center gap-2 text-sm font-semibold">
                     <input v-model="form.is_active" type="checkbox" :class="checkboxClass" />
-                    Show in the shop
+                    {{ selected ? 'Show in the shop' : 'Publish in shop' }}
                 </label>
                 <AdminFieldError id="collection-visibility-error" :message="form.errors.is_active" />
                 <div v-if="!selected" :class="fieldClass">
@@ -172,9 +173,17 @@ function removeHighlight() {
                     </p>
                     <AdminFieldError id="create-highlight-error" :message="form.errors.image" />
                 </div>
-                <div>
+                <div :class="dialogActions">
                     <button type="submit" :class="primaryButton" :disabled="busy">
-                        {{ form.processing ? 'Saving…' : 'Save collection' }}
+                        {{
+                            form.processing
+                                ? 'Saving…'
+                                : selected
+                                  ? 'Save collection'
+                                  : form.is_active
+                                    ? 'Publish collection'
+                                    : 'Save as draft'
+                        }}
                     </button>
                 </div>
             </form>

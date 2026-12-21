@@ -3,24 +3,25 @@ import { useForm } from '@inertiajs/vue3';
 import { ref, useId } from 'vue';
 import AdminFieldError from './AdminFieldError.vue';
 import type { AdminCollection, AdminProduct } from './admin.types';
-import { checkboxClass, fieldClass, inputClass, primaryButton, secondaryButton } from './admin.ui';
+import { dialogActions, checkboxClass, fieldClass, inputClass, primaryButton, secondaryButton } from './admin.ui';
 
 const props = defineProps<{ currency: string; collections: AdminCollection[]; product?: AdminProduct }>();
 const emit = defineEmits<{ created: [] }>();
 const id = useId();
-const price = ref<number | string>((props.product?.price_cents ?? 0) / 100);
+const price = ref<number | string>(props.product ? props.product.price_cents / 100 : '');
 const form = useForm({
     name: props.product?.name ?? '',
     description: props.product?.description ?? '',
     price_cents: props.product?.price_cents ?? 0,
     requires_variant: props.product?.requires_variant ?? false,
-    is_active: true,
+    is_active: props.product?.is_active ?? false,
     collection_ids: [...(props.product?.collection_ids ?? [])],
     image: null as File | null,
 });
 const visibility = useForm({ is_active: Boolean(props.product?.is_active) });
 
 function save() {
+    if (price.value === '') return;
     form.price_cents = Math.round(Number(price.value) * 100);
     if (props.product) {
         form.transform(({ is_active: _active, image: _image, ...fields }) => fields).patch(
@@ -71,7 +72,9 @@ function toggleVisibility() {
                 <AdminFieldError :id="id + '-name-error'" :message="form.errors.name" />
             </div>
             <div :class="fieldClass">
-                <label :for="id + '-price'" class="text-sm font-semibold">Price ({{ currency }})</label>
+                <label :for="id + '-price'" class="text-sm font-semibold"
+                    >Price ({{ currency === 'NIO' ? 'C$' : currency }})</label
+                >
                 <input
                     :id="id + '-price'"
                     v-model="price"
@@ -163,14 +166,22 @@ function toggleVisibility() {
                     :aria-invalid="Boolean(form.errors.is_active)"
                     :aria-describedby="form.errors.is_active ? id + '-visibility-error' : undefined"
                 />
-                List in shop
+                Publish in shop
             </label>
         </div>
         <AdminFieldError :id="id + '-requires-variant-error'" :message="form.errors.requires_variant" />
         <AdminFieldError v-if="!product" :id="id + '-visibility-error'" :message="form.errors.is_active" />
-        <div class="flex flex-wrap items-center gap-2">
+        <div :class="dialogActions">
             <button type="submit" :class="primaryButton" :disabled="form.processing || visibility.processing">
-                {{ form.processing ? 'Saving…' : product ? 'Save product' : 'Create product' }}
+                {{
+                    form.processing
+                        ? 'Saving…'
+                        : product
+                          ? 'Save product'
+                          : form.is_active
+                            ? 'Publish product'
+                            : 'Save as draft'
+                }}
             </button>
             <button
                 v-if="product"

@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import AdminOrders from '../../features/admin/AdminOrders.vue';
-import type { OrderSummary } from '../../features/admin/admin.types';
+import type { AdminOrdersProps } from '../../features/admin/admin.types';
 
 defineOptions({ inheritAttrs: false });
 
-const props = defineProps<{ orders: OrderSummary[] }>();
+const props = defineProps<AdminOrdersProps>();
 </script>
 
 <template>

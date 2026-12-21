@@ -1,14 +1,13 @@
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-use laravel::config::Section;
 use laravel::db::{self, col};
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::storage;
 use serde::{Deserialize, Serialize};
 
-use super::{collections, store::Store};
+use super::collections;
 
 #[derive(Deserialize)]
 pub struct ProductSlug {
@@ -66,13 +65,12 @@ struct Pagination {
     total: u64,
 }
 
-pub async fn index(Query(filters): Query<CatalogFilters>, store: Section<Store>) -> laravel::Result<Page> {
-    product_index("Catalog/Index", &store.currency, filters, false).await
+pub async fn index(Query(filters): Query<CatalogFilters>) -> laravel::Result<Page> {
+    product_index("Catalog/Index", filters, false).await
 }
 
 pub(super) async fn product_index(
     component: &'static str,
-    currency: &str,
     mut filters: CatalogFilters,
     admin: bool,
 ) -> laravel::Result<Page> {
@@ -104,11 +102,11 @@ pub(super) async fn product_index(
     let pagination = Pagination { page, last_page, total };
     Ok(inertia::render(
         component,
-        props! { products, currency, filters, collections, pagination },
+        props! { products, currency => crate::checkout::CURRENCY, filters, collections, pagination },
     ))
 }
 
-pub async fn show(Params(path): Params<ProductSlug>, store: Section<Store>) -> laravel::Result<Page> {
+pub async fn show(Params(path): Params<ProductSlug>) -> laravel::Result<Page> {
     let product = product_query(false, &CatalogFilters::default())
         .filter(col("slug").eq(path.slug))
         .first::<Product>()
@@ -117,7 +115,7 @@ pub async fn show(Params(path): Params<ProductSlug>, store: Section<Store>) -> l
     let product = product_views(vec![product], false).await?.pop().or_abort(404)?;
     Ok(inertia::render(
         "Catalog/Show",
-        props! { product, currency => &store.currency },
+        props! { product, currency => crate::checkout::CURRENCY },
     ))
 }
 
@@ -188,6 +186,7 @@ fn product_query(admin: bool, filters: &CatalogFilters) -> db::Builder {
         "requires_variant",
         "is_active",
     ]);
+    query = query.filter(col("currency").eq(crate::checkout::CURRENCY));
     if !admin || filters.status.as_deref() == Some("active") {
         query = query.filter(col("is_active").eq(true));
     } else if filters.status.as_deref() == Some("inactive") {

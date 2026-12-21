@@ -18,6 +18,17 @@ export interface OrderSummary {
     created_at: string;
 }
 
+export type OpenOrderStatus = 'pending' | 'confirmed' | 'dispatched';
+
+export type OrderBoard = Record<OpenOrderStatus, OrderSummary[]>;
+
+export interface AdminOrdersProps {
+    orders: OrderSummary[];
+    counts: Record<OrderStatus, number>;
+    filters: { status: OrderStatus | ''; search: string };
+    pagination: { page: number; last_page: number; total: number; from: number; to: number };
+}
+
 export interface OrderDetail extends OrderSummary {
     customer_phone: string;
     delivery_address: string;

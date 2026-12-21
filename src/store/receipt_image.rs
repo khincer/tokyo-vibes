@@ -133,6 +133,9 @@ fn validate_bounds(receipt: &ReceiptImage<'_>) -> Result<(), ReceiptImageError> 
 fn format_money(currency: &str, minor: i64) -> String {
     let sign = if minor.is_negative() { "-" } else { "" };
     let absolute = minor.unsigned_abs();
+    if currency == "NIO" {
+        return format!("{sign}C$ {}.{:02}", absolute / 100, absolute % 100);
+    }
     format!("{sign}{currency} {}.{:02}", absolute / 100, absolute % 100)
 }
 
@@ -292,6 +295,7 @@ mod tests {
 
     #[test]
     fn formats_money_from_integers_without_rounding() {
+        assert_eq!(format_money("NIO", 40_000), "C$ 400.00");
         assert_eq!(format_money("USD", 4_205), "USD 42.05");
         assert_eq!(format_money("USD", -5), "-USD 0.05");
     }

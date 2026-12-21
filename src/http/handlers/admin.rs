@@ -8,6 +8,9 @@ use serde::Serialize;
 use crate::checkout;
 use crate::models::User;
 
+const ORDERS_PER_PAGE: i64 = 25;
+const ORDER_STATUSES: [&str; 5] = ["pending", "confirmed", "dispatched", "completed", "cancelled"];
+
 #[laravel::input]
 #[validate(anyone)]
 pub struct Login {
@@ -23,6 +26,8 @@ pub struct Login {
 pub struct UpdateStatus {
     #[validate(required, one_of("confirmed", "dispatched", "completed", "cancelled"))]
     status: String,
+    #[validate(one_of("board"))]
+    from: Option<String>,
 }
 
 #[derive(db::FromRow, Serialize)]
@@ -36,13 +41,49 @@ struct OrderSummary {
     created_at: String,
 }
 
-#[derive(db::FromRow, Serialize)]
+#[derive(Default, db::FromRow, Serialize)]
 struct OrderCounts {
     pending: i64,
     confirmed: i64,
     dispatched: i64,
     completed: i64,
     cancelled: i64,
+}
+
+impl OrderCounts {
+    /// An empty status counts every order.
+    fn matching(&self, status: &str) -> i64 {
+        match status {
+            "pending" => self.pending,
+            "confirmed" => self.confirmed,
+            "dispatched" => self.dispatched,
+            "completed" => self.completed,
+            "cancelled" => self.cancelled,
+            _ => self.pending + self.confirmed + self.dispatched + self.completed + self.cancelled,
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct AppliedFilters {
+    status: String,
+    search: String,
+}
+
+#[derive(Serialize)]
+struct Pagination {
+    page: i64,
+    last_page: i64,
+    total: i64,
+    from: i64,
+    to: i64,
+}
+
+#[derive(Serialize)]
+struct Board {
+    pending: Vec<OrderSummary>,
+    confirmed: Vec<OrderSummary>,
+    dispatched: Vec<OrderSummary>,
 }
 
 #[derive(db::FromRow, Serialize)]
@@ -79,32 +120,66 @@ pub async fn logout(auth: Auth<User>, inertia: Inertia) -> laravel::Result<Redir
     Ok(Redirect::to("/admin/login"))
 }
 
-pub async fn orders(Authenticated(user): Authenticated<User>) -> laravel::Result<Response> {
+#[laravel::query]
+pub struct OrderFilters {
+    status: Option<String>,
+    search: Option<String>,
+    page: Option<String>,
+}
+
+pub async fn orders(
+    Authenticated(user): Authenticated<User>,
+    Query(filters): Query<OrderFilters>,
+) -> laravel::Result<Response> {
     require_admin(&user)?;
-    let orders = recent_orders(100).await?;
-    Ok(inertia::render("Admin/Orders", props! { orders })
-        .encrypt_history(true)
-        .with_header("cache-control", "private, no-store")
-        .into_response())
+    let status = filters
+        .status
+        .filter(|status| ORDER_STATUSES.contains(&status.as_str()))
+        .unwrap_or_default();
+    let search: String = filters.search.unwrap_or_default().trim().chars().take(100).collect();
+    let counts = order_counts(&search).await?;
+    let total = counts.matching(&status);
+    let last_page = ((total + ORDERS_PER_PAGE - 1) / ORDERS_PER_PAGE).max(1);
+    let requested = filters.page.and_then(|page| page.parse::<i64>().ok()).unwrap_or(1);
+    let page = requested.clamp(1, last_page);
+    let offset = (page - 1) * ORDERS_PER_PAGE;
+    let orders = orders_page(&status, &search, offset).await?;
+    let to = offset + orders.len() as i64;
+    let from = if orders.is_empty() { 0 } else { offset + 1 };
+    Ok(inertia::render(
+        "Admin/Orders",
+        props! {
+            orders,
+            counts,
+            filters => AppliedFilters { status, search },
+            pagination => Pagination { page, last_page, total, from, to },
+        },
+    )
+    .encrypt_history(true)
+    .with_header("cache-control", "private, no-store")
+    .into_response())
 }
 
 pub async fn dashboard(Authenticated(user): Authenticated<User>) -> laravel::Result<Response> {
     require_admin(&user)?;
-    let counts = db::query!(
-        "SELECT count(*) FILTER (WHERE status = 'pending') AS pending,
-            count(*) FILTER (WHERE status = 'confirmed') AS confirmed,
-            count(*) FILTER (WHERE status = 'dispatched') AS dispatched,
-            count(*) FILTER (WHERE status = 'completed') AS completed,
-            count(*) FILTER (WHERE status = 'cancelled') AS cancelled
-         FROM orders"
+    let counts = order_counts("").await?;
+    let board = Board {
+        pending: open_orders("pending").await?,
+        confirmed: open_orders("confirmed").await?,
+        dispatched: open_orders("dispatched").await?,
+    };
+    let closed = closed_orders().await?;
+    let has_products: bool = db::query!("SELECT EXISTS (SELECT 1 FROM products WHERE currency = 'NIO')")
+        .scalar()
+        .await?
+        .unwrap_or(false);
+    Ok(inertia::render(
+        "Admin/Dashboard",
+        props! { counts, board, closed, hasProducts => has_products },
     )
-    .select_one_as::<OrderCounts>()
-    .await?;
-    let orders = recent_orders(8).await?;
-    Ok(inertia::render("Admin/Dashboard", props! { counts, orders })
-        .encrypt_history(true)
-        .with_header("cache-control", "private, no-store")
-        .into_response())
+    .encrypt_history(true)
+    .with_header("cache-control", "private, no-store")
+    .into_response())
 }
 
 pub async fn show_order(
@@ -167,6 +242,9 @@ pub async fn update_status(
             return Err(laravel::abort(409));
         }
     }
+    if input.from.is_some() {
+        return Ok(Redirect::to("/admin"));
+    }
     Ok(Redirect::to(format!("/admin/orders/{id}")))
 }
 
@@ -196,10 +274,49 @@ async fn current_status(id: i64) -> laravel::Result<String> {
     status.map_or_else(|| Err(laravel::abort(404)), Ok)
 }
 
-async fn recent_orders(limit: i64) -> laravel::Result<Vec<OrderSummary>> {
+async fn order_counts(search: &str) -> laravel::Result<OrderCounts> {
+    let counts = db::query!(
+        "SELECT count(*) FILTER (WHERE status = 'pending') AS pending,
+            count(*) FILTER (WHERE status = 'confirmed') AS confirmed,
+            count(*) FILTER (WHERE status = 'dispatched') AS dispatched,
+            count(*) FILTER (WHERE status = 'completed') AS completed,
+            count(*) FILTER (WHERE status = 'cancelled') AS cancelled
+         FROM orders
+         WHERE position(lower({search}) in lower(order_number)) > 0
+            OR position(lower({search}) in lower(customer_name)) > 0"
+    )
+    .select_one_as::<OrderCounts>()
+    .await?;
+    Ok(counts.unwrap_or_default())
+}
+
+// `position` rather than `LIKE` so that `%`, `_` and `\` in a search match literally.
+async fn orders_page(status: &str, search: &str, offset: i64) -> laravel::Result<Vec<OrderSummary>> {
     db::query!(
         "SELECT id, order_number, customer_name, status, currency, total_cents, created_at::text AS created_at
-         FROM orders ORDER BY id DESC LIMIT {limit}"
+         FROM orders
+         WHERE ({status} = '' OR status = {status})
+            AND (position(lower({search}) in lower(order_number)) > 0
+                OR position(lower({search}) in lower(customer_name)) > 0)
+         ORDER BY orders.created_at DESC, id DESC LIMIT {ORDERS_PER_PAGE} OFFSET {offset}"
+    )
+    .select_as::<OrderSummary>()
+    .await
+}
+
+async fn open_orders(status: &str) -> laravel::Result<Vec<OrderSummary>> {
+    db::query!(
+        "SELECT id, order_number, customer_name, status, currency, total_cents, created_at::text AS created_at
+         FROM orders WHERE status = {status} ORDER BY orders.created_at, id LIMIT 20"
+    )
+    .select_as::<OrderSummary>()
+    .await
+}
+
+async fn closed_orders() -> laravel::Result<Vec<OrderSummary>> {
+    db::query!(
+        "SELECT id, order_number, customer_name, status, currency, total_cents, created_at::text AS created_at
+         FROM orders WHERE status IN ('completed', 'cancelled') ORDER BY updated_at DESC, id DESC LIMIT 5"
     )
     .select_as::<OrderSummary>()
     .await

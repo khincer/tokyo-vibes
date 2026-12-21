@@ -1,11 +1,10 @@
 use std::collections::HashMap;
 
-use laravel::config::Section;
 use laravel::db;
 use laravel::inertia::{self, Page, props};
 use serde::Serialize;
 
-use super::{catalog, collections, store::Store};
+use super::{catalog, collections};
 
 #[derive(db::FromRow)]
 struct SlideTarget {
@@ -26,14 +25,14 @@ struct Slide {
     href: String,
 }
 
-pub async fn index(store: Section<Store>) -> laravel::Result<Page> {
+pub async fn index() -> laravel::Result<Page> {
     let products = catalog::newest_products(5).await?;
     let mut collections = collections::for_homepage().await?;
     let slides = slides(&collections).await?;
     collections.truncate(collections::HOMEPAGE_COLLECTION_LIMIT);
     Ok(inertia::render(
         "Offer/Index",
-        props! { slides, products, collections, currency => &store.currency },
+        props! { slides, products, collections, currency => crate::checkout::CURRENCY },
     ))
 }
 

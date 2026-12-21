@@ -55,9 +55,10 @@ pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<
     )
     .select_as::<Slide>()
     .await?;
-    let products = db::query!("SELECT id, name, slug, is_active FROM products ORDER BY name, id")
-        .select_as::<ProductOption>()
-        .await?;
+    let products =
+        db::query!("SELECT id, name, slug, is_active FROM products WHERE currency = 'NIO' ORDER BY name, id")
+            .select_as::<ProductOption>()
+            .await?;
     let collections = collections::list(true).await?;
     Ok(inertia::render("Admin/Offer", props! { slides, products, collections }))
 }
@@ -113,7 +114,7 @@ pub async fn destroy(
 async fn validate_target(form: &SlideInput) -> laravel::Result<()> {
     let (field, message) = match (form.product_id, form.collection_id) {
         (Some(id), None) => {
-            if db::query!("SELECT id FROM products WHERE id = {id}")
+            if db::query!("SELECT id FROM products WHERE id = {id} AND currency = 'NIO'")
                 .scalar::<i64>()
                 .await?
                 .is_some()

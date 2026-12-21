@@ -4,6 +4,55 @@ use laravel::testing::prelude::*;
 use laravel::{db, storage};
 
 #[laravel::test]
+async fn dashboard_setup_tracks_inventory_independently_of_orders(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().state(|user, _| user.is_admin(true)).create().await?;
+    app.get("/admin")
+        .acting_as(&admin)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("hasProducts", false);
+    product("draft", false).await?;
+    app.get("/admin")
+        .acting_as(&admin)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("hasProducts", true);
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_status_filter_applies_before_paging(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().state(|user, _| user.is_admin(true)).create().await?;
+    db::query!(
+        "INSERT INTO orders (order_number, checkout_session_id, checkout_key, customer_name, customer_phone,
+         delivery_address, currency, total_cents, status)
+         SELECT 'TEST-' || n, 'test', 'key-' || n, 'Guest', '0000000', 'Test address', 'USD', 0,
+         CASE WHEN n = 1 THEN 'pending' ELSE 'cancelled' END FROM generate_series(1,101) n ORDER BY n"
+    )
+    .insert()
+    .await?;
+    app.get("/admin/orders?status=pending")
+        .acting_as(&admin)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("filters.status", "pending")
+        .has_count("orders", 1)
+        .equals("orders.0.order_number", "TEST-1");
+    app.get("/admin/orders")
+        .acting_as(&admin)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("filters.status", "")
+        .equals("pagination.total", 101)
+        .has_count("orders", 25);
+    Ok(())
+}
+
+#[laravel::test]
 async fn storefront_lists_only_active_products_and_variants(app: Application) -> laravel::Result<()> {
     let active = product("live-shirt", true).await?;
     product("hidden-shirt", false).await?;

@@ -1,8 +1,19 @@
 <script setup lang="ts">
 import { Form, Link } from '@inertiajs/vue3';
+import { ref } from 'vue';
+import { secondaryButton } from './admin.ui';
 import BrandMark from '@/components/BrandMark.vue';
 
 defineProps<{ current?: 'dashboard' | 'orders' | 'order' | 'products' | 'collections' | 'offer' }>();
+
+const expanded = ref(false);
+const menuButton = ref<HTMLButtonElement>();
+
+function closeMenu() {
+    if (!expanded.value) return;
+    expanded.value = false;
+    menuButton.value?.focus();
+}
 
 const sections = [
     { id: 'dashboard', href: '/admin', name: 'Dashboard' },
@@ -21,7 +32,7 @@ const sections = [
         >
             Skip to content
         </a>
-        <header class="border-b border-shop-line bg-shop-surface">
+        <header @keydown.esc="closeMenu" class="border-b border-shop-line bg-shop-surface">
             <div
                 class="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-x-6 gap-y-1 px-4 py-2 sm:px-8"
             >
@@ -33,11 +44,28 @@ const sections = [
                     <span translate="no">Tokyo Vibes</span>
                     <span class="text-sm font-semibold text-shop-muted">Admin</span>
                 </Link>
-                <nav v-if="current" aria-label="Admin">
+                <button
+                    v-if="current"
+                    ref="menuButton"
+                    type="button"
+                    aria-controls="admin-nav"
+                    :aria-expanded="expanded"
+                    :class="[secondaryButton, 'lg:hidden']"
+                    @click="expanded = !expanded"
+                >
+                    Menu
+                </button>
+                <nav
+                    v-if="current"
+                    id="admin-nav"
+                    aria-label="Admin"
+                    :class="['w-full lg:block lg:w-auto', { hidden: !expanded }]"
+                >
                     <ul class="flex flex-wrap items-center gap-x-1 gap-y-1">
                         <li v-for="section in sections" :key="section.id">
                             <Link
                                 :href="section.href"
+                                @click="expanded = false"
                                 :aria-current="
                                     current === section.id
                                         ? 'page'

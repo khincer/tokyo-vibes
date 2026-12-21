@@ -17,15 +17,17 @@ npm run build
 cargo run --locked
 ```
 
-Open http://localhost:8000. For Vite hot reloading, run `npm run dev:vite` alongside the Rust server. Use `STORE_WHATSAPP_NUMBER` for the store's international WhatsApp number (digits only) and set `STORE_CURRENCY` to a currency code such as `USD`.
+Open http://localhost:8000. For Vite hot reloading, run `npm run dev:vite` alongside the Rust server. Use `STORE_WHATSAPP_NUMBER` for the store's international WhatsApp number (digits only). New listings and orders use Nicaraguan córdobas (NIO), stored as centavos. The store ignores legacy `STORE_CURRENCY` values. Before migrating a USD catalog, archive active listings and back up the catalog. Legacy USD products stay hidden and historical orders keep their original currency. Never roll back to a USD-only binary with NIO listings in place. Restore the matching pre-cutover database and code together, preserving any newer records separately.
 
 ## Create an admin and load sample products
 
-Create the first admin after migrating. The command prompts twice for a password without echoing it. It will not promote an existing account or overwrite its password.
+Create the first admin after migrating. The command generates a random 12-character password and displays it once after the account is created. Save it in a password manager; avoid capturing the command output in shared logs. It will not promote an existing account or overwrite its password.
 
 ```powershell
 cargo run --locked -- admin:create "Store Admin" admin@example.com
 ```
+
+Use `--length 8` for a shorter password (accepted range: 8–72 characters). The 12-character default is recommended over the shorter minimum.
 
 Sign in at `/admin/login`. To populate a local demo catalog instead of entering products by hand, run:
 

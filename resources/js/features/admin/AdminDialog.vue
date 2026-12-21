@@ -21,7 +21,7 @@ onMounted(syncDialog);
     <dialog
         ref="dialog"
         :aria-labelledby="titleId"
-        class="fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-2xl border border-shop-line bg-shop-surface text-shop-ink backdrop:bg-shop-ink/55"
+        class="fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto scroll-pt-20 scroll-pb-24 overscroll-contain rounded-2xl border border-shop-line bg-shop-surface text-shop-ink backdrop:bg-shop-ink/55"
         @close="open = false"
     >
         <div

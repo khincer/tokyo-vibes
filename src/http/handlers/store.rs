@@ -16,8 +16,6 @@ const PRIVATE_SNAPSHOT_HEADERS: [(&str, &str); 2] = [("cache-control", "private,
 
 #[derive(Clone, Section)]
 pub struct Store {
-    #[env("STORE_CURRENCY", default = "USD")]
-    pub currency: String,
     #[env("STORE_WHATSAPP_NUMBER")]
     whatsapp_number: Option<String>,
 }
@@ -86,12 +84,12 @@ struct CheckoutSnapshot {
     checkout_key: Option<String>,
 }
 
-pub async fn cart(session: Session, store: Section<Store>, request: Request) -> laravel::Result<Response> {
+pub async fn cart(session: Session, request: Request) -> laravel::Result<Response> {
     if !request.wants_json() {
         return Ok(redirect_to_overlay(&session, CART_OVERLAY_URL));
     }
     let (items, unavailable_count) = current_items(&session).await?;
-    let cart = CartSnapshot::new(items, store.currency.clone(), unavailable_count);
+    let cart = CartSnapshot::new(items, checkout::CURRENCY.to_owned(), unavailable_count);
     Ok(Json(cart).with_headers(PRIVATE_SNAPSHOT_HEADERS))
 }
 
@@ -145,12 +143,12 @@ pub async fn remove_item(session: Session, Params(key): Params<String>, request:
     cart_redirect(&request)
 }
 
-pub async fn checkout(session: Session, store: Section<Store>, request: Request) -> laravel::Result<Response> {
+pub async fn checkout(session: Session, request: Request) -> laravel::Result<Response> {
     if !request.wants_json() {
         return Ok(redirect_to_overlay(&session, CHECKOUT_OVERLAY_URL));
     }
     let (items, unavailable_count) = current_items(&session).await?;
-    let currency = store.currency.clone();
+    let currency = checkout::CURRENCY.to_owned();
     let (items, checkout_key) = if items.is_empty() {
         (items, None)
     } else {
@@ -161,11 +159,7 @@ pub async fn checkout(session: Session, store: Section<Store>, request: Request)
     Ok(Json(CheckoutSnapshot { cart, checkout_key }).with_headers(PRIVATE_SNAPSHOT_HEADERS))
 }
 
-pub async fn place_order(
-    session: Session,
-    store: Section<Store>,
-    input: ValidRequest<PlaceOrder>,
-) -> laravel::Result<Redirect> {
+pub async fn place_order(session: Session, input: ValidRequest<PlaceOrder>) -> laravel::Result<Redirect> {
     let (form, request) = input.into_parts();
     let Some(session_id) = session.get::<String>(CHECKOUT_SESSION_KEY) else {
         return Ok(checkout_redirect(&request).with("status", "Review your cart before ordering."));
@@ -178,16 +172,7 @@ pub async fn place_order(
         address: &form.delivery_address,
         notes: form.notes.as_deref().map(str::trim).filter(|notes| !notes.is_empty()),
     };
-    match checkout::capture(
-        &session_id,
-        &form.checkout_key,
-        &cart,
-        review.as_ref(),
-        &store.currency,
-        customer,
-    )
-    .await?
-    {
+    match checkout::capture(&session_id, &form.checkout_key, &cart, review.as_ref(), customer).await? {
         Capture::Placed(reference) => {
             if review.is_some_and(|review| review.key == form.checkout_key) {
                 session.forget(CART_KEY);

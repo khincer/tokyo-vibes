@@ -8,8 +8,15 @@ async fn create_admin(
     name: String,
     /// Email address for the new account.
     email: String,
+    /// Length of the generated password (8–72 characters).
+    #[arg(long, default_value_t = 12)]
+    length: usize,
     console: &mut Console,
 ) -> laravel::Result<u8> {
+    if !(8..=72).contains(&length) {
+        console.error("Use a password length between 8 and 72 characters.");
+        return Ok(1);
+    }
     let name = name.trim();
     let email = email.trim().to_ascii_lowercase();
     if name.is_empty() || name.chars().count() > 255 || !valid_email(&email) {
@@ -26,18 +33,8 @@ async fn create_admin(
         return Ok(1);
     }
 
-    let password = console.password("Choose an admin password").required(true).await?;
-    if password.chars().count() < 15 || password.len() > 72 {
-        console.error("Use at least 15 characters and no more than 72 bytes.");
-        return Ok(1);
-    }
-    let confirmation = console.password("Confirm the admin password").required(true).await?;
-    if password != confirmation {
-        console.error("The passwords did not match.");
-        return Ok(1);
-    }
-
-    let password = hash::make(password).await?;
+    let generated_password = laravel::str::random(length);
+    let password = hash::make(&generated_password).await?;
     let password = password.as_str();
     let created = db::query!(
         "INSERT INTO users (name, email, password, is_admin, created_at, updated_at)
@@ -54,6 +51,7 @@ async fn create_admin(
     }
 
     console.success("Administrator created.");
+    console.line(format!("Password: {generated_password}"));
     Ok(0)
 }
 

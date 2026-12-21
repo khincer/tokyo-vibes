@@ -1,6 +1,5 @@
 use laravel::auth::Authenticated;
 use laravel::axum::http::Uri;
-use laravel::config::Section;
 use laravel::db;
 use laravel::http::UploadedFile;
 use laravel::inertia::Page;
@@ -9,7 +8,7 @@ use laravel::storage;
 use laravel::validation::{InvalidInput, Sometimes, ValidRequest};
 use serde::Deserialize;
 
-use super::{admin::require_admin, catalog, store::Store};
+use super::{admin::require_admin, catalog};
 use crate::models::User;
 
 const PRODUCTS_PATH: &str = "/admin/products";
@@ -87,10 +86,9 @@ pub struct ProductImage {
 pub async fn index(
     Authenticated(user): Authenticated<User>,
     Query(filters): Query<catalog::CatalogFilters>,
-    store: Section<Store>,
 ) -> laravel::Result<Page> {
     require_admin(&user)?;
-    catalog::product_index("Admin/Products", &store.currency, filters, true).await
+    catalog::product_index("Admin/Products", filters, true).await
 }
 
 pub async fn store(
@@ -157,7 +155,7 @@ pub async fn update(
              description = COALESCE({description}, description), price_cents = COALESCE({price_cents}, price_cents),
              requires_variant = COALESCE({requires_variant}, requires_variant),
              is_active = COALESCE({is_active}, is_active), updated_at = now()
-             WHERE id = {path.product_id}"
+             WHERE id = {path.product_id} AND currency = 'NIO'"
         )
         .update()
         .await?;
