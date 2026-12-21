@@ -1,6 +1,6 @@
-﻿<script setup lang="ts">
-import { Head, Link, useForm } from '@inertiajs/vue3';
-import { computed, ref } from 'vue';
+<script setup lang="ts">
+import { Head, Link, router, useForm } from '@inertiajs/vue3';
+import { computed, nextTick, ref } from 'vue';
 import AdminDialog from './AdminDialog.vue';
 import AdminFieldError from './AdminFieldError.vue';
 import AdminShell from './AdminShell.vue';
@@ -31,6 +31,8 @@ const form = useForm({
     is_active: true,
 });
 const removal = useForm({});
+const moving = ref(false);
+const failure = ref('');
 const ordered = computed(() => [...props.slides].sort((a, b) => a.sort_order - b.sort_order || a.id - b.id));
 const hasTargets = computed(() => props.products.length + props.collections.length > 0);
 const hasVisibleTargets = computed(
@@ -45,7 +47,58 @@ function slideTarget(slide: AdminSlide) {
         : props.collections.find((item) => item.id === slide.collection_id);
 }
 
+const rows = computed(() =>
+    ordered.value.map((slide) => {
+        const item = slideTarget(slide);
+        const kind = slide.product_id !== null ? 'Product' : 'Collection';
+        const status = !item ? 'attention' : slide.is_active && item.is_active ? 'showing' : 'hidden';
+        const name = item ? item.name + (item.is_active ? '' : ' (hidden)') : 'no longer available';
+        return { slide, status, target: kind + ': ' + name, image: item?.image_path } as const;
+    }),
+);
+const nothingShowing = computed(() => rows.value.length > 0 && rows.value.every((row) => row.status !== 'showing'));
+const badges = {
+    showing: { label: 'Showing', style: 'bg-green-100 text-green-800' },
+    hidden: { label: 'Hidden', style: 'bg-shop-canvas text-shop-muted' },
+    attention: { label: 'Needs attention', style: 'bg-amber-100 text-amber-900' },
+};
+
+function move(slide: AdminSlide, direction: 'up' | 'down') {
+    if (moving.value) return;
+    moving.value = true;
+    notice.value = '';
+    failure.value = '';
+    const fail = () => {
+        failure.value = slide.title + ' could not be moved. The list was reloaded.';
+        router.reload();
+        return false;
+    };
+    router.patch(
+        '/admin/offer/slides/' + slide.id + '/position',
+        { direction },
+        {
+            preserveScroll: true,
+            onSuccess: async () => {
+                const position = ordered.value.findIndex((item) => item.id === slide.id) + 1;
+                notice.value = slide.title + ' moved to position ' + position + ' of ' + ordered.value.length + '.';
+                moving.value = false;
+                await nextTick();
+                const [same, other] = (direction === 'up' ? ['up', 'down'] : ['down', 'up']).map(
+                    (way) => document.getElementById('move-' + way + '-' + slide.id) as HTMLButtonElement | null,
+                );
+                (same?.disabled ? other : same)?.focus();
+            },
+            onHttpException: fail,
+            onNetworkError: fail,
+            onFinish: () => {
+                moving.value = false;
+            },
+        },
+    );
+}
+
 function edit(slide?: AdminSlide) {
+    failure.value = '';
     selected.value = slide;
     form.title = slide?.title ?? '';
     form.description = slide?.description ?? '';
@@ -94,7 +147,7 @@ function remove() {
         <div class="flex flex-wrap items-start justify-between gap-4">
             <div>
                 <h1 class="text-3xl font-semibold tracking-tight sm:text-4xl">Offer carousel</h1>
-                <p class="mt-2 text-shop-muted">Feature products or collections at the top of the Offer page.</p>
+                <p class="mt-2 text-shop-muted">Slides show in this order at the top of the Offer page.</p>
             </div>
             <div class="flex flex-wrap items-center gap-3">
                 <Link href="/" :class="textLink">Preview storefront</Link>
@@ -102,8 +155,19 @@ function remove() {
             </div>
         </div>
 
-        <p v-if="notice" role="status" class="mt-4 font-semibold text-shop-accent">{{ notice }}</p>
-        <div :class="[panelClass, 'mt-6']">
+        <p role="status" class="mt-3 min-h-6 font-semibold text-shop-accent">{{ notice }}</p>
+        <p
+            v-if="failure"
+            role="alert"
+            class="mb-3 rounded-lg border border-shop-error bg-shop-error-bg px-4 py-3 text-shop-error"
+        >
+            {{ failure }}
+        </p>
+        <p v-if="nothingShowing" class="mb-3 rounded-lg bg-amber-100 px-4 py-3 text-amber-900">
+            <strong>No slides are showing on the storefront.</strong>
+            A slide shows when it is turned on and its product or collection is visible.
+        </p>
+        <div :class="panelClass">
             <p v-if="!hasTargets" class="p-5 text-shop-muted">
                 <Link href="/admin/products" :class="textLink">Add a product</Link>
                 or <Link href="/admin/collections" :class="textLink">add a collection</Link> before creating a slide.
@@ -116,29 +180,59 @@ function remove() {
             <p v-if="hasVisibleTargets && !slides.length" class="p-5 text-shop-muted">
                 No slides yet. Add a slide to show the carousel.
             </p>
-            <ol v-if="slides.length" class="divide-y divide-shop-line">
+            <ol v-if="slides.length" aria-label="Slides" class="divide-y divide-shop-line">
                 <li
-                    v-for="slide in ordered"
-                    :key="slide.id"
-                    class="flex flex-wrap items-center justify-between gap-3 p-4 sm:px-6"
+                    v-for="(row, index) in rows"
+                    :key="row.slide.id"
+                    class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-3 p-4 sm:grid-cols-[auto_11rem_minmax(0,1fr)_auto] sm:px-6"
                 >
-                    <div class="min-w-0">
-                        <h2 class="font-semibold wrap-break-word">{{ slide.title }}</h2>
-                        <p class="text-sm text-shop-muted">
-                            {{ slide.product_id !== null ? 'Product' : 'Collection' }}:
-                            {{ slideTarget(slide)?.name ?? 'Unavailable' }}
-                            · Position {{ slide.sort_order }} ·
-                            {{ slide.is_active && slideTarget(slide)?.is_active ? 'Visible' : 'Hidden' }}
+                    <div class="row-span-3 grid justify-items-center gap-1 self-start sm:row-span-1 sm:self-center">
+                        <button
+                            :id="'move-up-' + row.slide.id"
+                            type="button"
+                            :class="[secondaryButton, 'min-w-11 disabled:cursor-default disabled:opacity-40']"
+                            :aria-label="'Move up: ' + row.slide.title"
+                            :disabled="moving || index === 0"
+                            @click="move(row.slide, 'up')"
+                        >
+                            <span aria-hidden="true">↑</span>
+                        </button>
+                        <span class="font-semibold tabular-nums">{{ index + 1 }}</span>
+                        <button
+                            :id="'move-down-' + row.slide.id"
+                            type="button"
+                            :class="[secondaryButton, 'min-w-11 disabled:cursor-default disabled:opacity-40']"
+                            :aria-label="'Move down: ' + row.slide.title"
+                            :disabled="moving || index === rows.length - 1"
+                            @click="move(row.slide, 'down')"
+                        >
+                            <span aria-hidden="true">↓</span>
+                        </button>
+                    </div>
+                    <div class="grid h-24 place-items-center overflow-hidden rounded-lg bg-shop-canvas">
+                        <img v-if="row.image" :src="row.image" alt="" loading="lazy" class="size-full object-cover" />
+                        <span v-else class="text-sm text-shop-muted">No picture</span>
+                    </div>
+                    <div class="col-start-2 min-w-0 sm:col-start-auto">
+                        <h2 class="font-semibold wrap-anywhere">{{ row.slide.title }}</h2>
+                        <p class="text-sm wrap-anywhere text-shop-muted">{{ row.target }}</p>
+                        <p v-if="row.status === 'attention'" class="mt-1 text-sm text-amber-900">
+                            Choose another product or collection to show this slide.
                         </p>
                     </div>
-                    <button
-                        type="button"
-                        :class="secondaryButton"
-                        :aria-label="'Edit slide: ' + slide.title"
-                        @click="edit(slide)"
-                    >
-                        Edit
-                    </button>
+                    <div class="col-start-2 flex flex-wrap items-center justify-between gap-3 sm:col-start-auto">
+                        <span :class="['rounded-full px-3 py-1 text-xs font-semibold', badges[row.status].style]">{{
+                            badges[row.status].label
+                        }}</span>
+                        <button
+                            type="button"
+                            :class="secondaryButton"
+                            :aria-label="'Edit slide: ' + row.slide.title"
+                            @click="edit(row.slide)"
+                        >
+                            Edit
+                        </button>
+                    </div>
                 </li>
             </ol>
         </div>

@@ -712,3 +712,139 @@ for (const width of [1280, 375])
             await browser.close();
         }
     });
+
+for (const width of [1280, 375])
+    test('Offer carousel at ' + width + 'px', async () => {
+        const browser = await chromium.launch({ channel: 'chrome' });
+        try {
+            const page = await browser.newPage({ viewport: { width, height: 800 }, serviceWorkers: 'block' });
+            page.setDefaultTimeout(5000);
+            const products = [{ id: 1, name: 'Orbit Tee', is_active: true, image_path: '/admin/photo/image' }];
+            const collections = [
+                { id: 1, name: 'Paper Studio', is_active: false, image_path: null },
+                { id: 2, name: 'Dooms Day', is_active: true, image_path: '/admin/cover/image' },
+            ];
+            const slide = (id, title, product_id, collection_id, is_active = true) => ({
+                id,
+                title,
+                description: '',
+                product_id,
+                collection_id,
+                sort_order: id,
+                is_active,
+            });
+            const longTitle = 'From the Paper Studio with a very long slide title that wraps on a phone';
+            const all = [
+                slide(1, 'Meet the Orbit Tee', 99, null),
+                slide(2, longTitle, null, 1),
+                slide(3, 'Doom drop', null, 2),
+                slide(4, 'Paused tee', 1, null, false),
+            ];
+            let slides = all;
+            let gone = false;
+            const moves = [];
+            await page.route('**/*', async (route) => {
+                const req = route.request();
+                const url = new URL(req.url());
+                if (url.origin !== origin) return route.abort();
+                if (!url.pathname.startsWith('/admin'))
+                    return req.method() === 'GET' ? route.continue() : route.abort();
+                if (url.pathname.endsWith('/image'))
+                    return route.fulfill({
+                        contentType: 'image/svg+xml',
+                        body: '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="#2b2e2b"/></svg>',
+                    });
+                if (req.method() !== 'GET') {
+                    const id = Number(url.pathname.match(/slides\/(\d+)\/position$/)[1]);
+                    const { direction } = req.postDataJSON();
+                    moves.push({ method: req.method(), id, direction });
+                    await new Promise((resolve) => setTimeout(resolve, 150));
+                    if (gone) return route.fulfill({ status: 404, body: 'Not found' });
+                    const ordered = [...slides].sort((a, b) => a.sort_order - b.sort_order);
+                    const from = ordered.findIndex((item) => item.id === id);
+                    const to = from + (direction === 'up' ? -1 : 1);
+                    [ordered[from], ordered[to]] = [ordered[to], ordered[from]];
+                    slides = ordered.map((item, index) => ({ ...item, sort_order: index + 1 }));
+                }
+                const data = {
+                    component: 'Admin/Offer',
+                    props: { slides, products, collections, errors: {} },
+                    url: '/admin/offer',
+                    version: 'test',
+                };
+                if (req.headers()['x-inertia']) return route.fulfill({ json: data, headers: { 'X-Inertia': 'true' } });
+                return route.fulfill({
+                    contentType: 'text/html',
+                    body:
+                        '<meta charset="utf-8"><meta name="viewport" content="width=device-width"><script data-page="app" type="application/json">' +
+                        JSON.stringify(data) +
+                        '</script><div id="app"></div><script type="module" src="/resources/js/app.ts"></script>',
+                });
+            });
+            const button = (name) => page.getByRole('button', { name, exact: true });
+            const rows = page.getByRole('list', { name: 'Slides' }).getByRole('listitem');
+            const titles = () => page.getByRole('list', { name: 'Slides' }).getByRole('heading').allInnerTexts();
+            const warning = page.getByText('No slides are showing on the storefront.');
+            const focused = () => page.evaluate(() => document.activeElement.getAttribute('aria-label'));
+            const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+
+            await page.goto(origin + '/admin/offer');
+            await page.getByRole('heading', { level: 1, name: 'Offer carousel' }).waitFor();
+            await page.getByText('Slides show in this order at the top of the Offer page.', { exact: true }).waitFor();
+            assert(await fits());
+            assert.equal(await rows.count(), 4);
+            const missing = await rows.nth(0).innerText();
+            assert.match(missing, /Needs attention/);
+            assert.match(missing, /Product: no longer available/);
+            assert.match(missing, /Choose another product or collection to show this slide\./);
+            assert.match(await rows.nth(1).innerText(), /Collection: Paper Studio \(hidden\)/);
+            assert.match(await rows.nth(1).innerText(), /Hidden/);
+            assert.match(await rows.nth(2).innerText(), /Showing/);
+            assert.match(await rows.nth(3).innerText(), /Product: Orbit Tee/);
+            assert.match(await rows.nth(3).innerText(), /Hidden/);
+            assert.equal(await rows.nth(0).locator('img').count(), 0);
+            assert.equal(await rows.nth(2).locator('img').getAttribute('src'), '/admin/cover/image');
+            assert.equal(await rows.nth(3).locator('img').getAttribute('src'), '/admin/photo/image');
+            assert.equal(await warning.count(), 0);
+            assert(await button('Move up: Meet the Orbit Tee').isDisabled());
+            assert(await button('Move down: Paused tee').isDisabled());
+            if (process.env.SHOT_DIR)
+                await page.screenshot({
+                    path: process.env.SHOT_DIR + '/offer-carousel-' + width + '.png',
+                    fullPage: true,
+                });
+
+            await button('Move down: Meet the Orbit Tee').press('Enter');
+            await page.keyboard.press('Enter');
+            assert(await button('Move down: Doom drop').isDisabled());
+            await page.getByRole('status').getByText('Meet the Orbit Tee moved to position 2 of 4.').waitFor();
+            assert.deepEqual(moves, [{ method: 'PATCH', id: 1, direction: 'down' }]);
+            assert.deepEqual(await titles(), [longTitle, 'Meet the Orbit Tee', 'Doom drop', 'Paused tee']);
+            assert.equal(await focused(), 'Move down: Meet the Orbit Tee');
+
+            await button('Move up: Meet the Orbit Tee').press('Enter');
+            await page.getByRole('status').getByText('Meet the Orbit Tee moved to position 1 of 4.').waitFor();
+            assert.equal(await focused(), 'Move down: Meet the Orbit Tee');
+
+            gone = true;
+            await button('Move down: Doom drop').press('Enter');
+            await page.getByRole('alert').getByText('Doom drop could not be moved.', { exact: false }).waitFor();
+            assert.equal(await page.getByRole('dialog').count(), 0);
+            gone = false;
+
+            await button('Edit slide: Doom drop').press('Enter');
+            const dialog = page.getByRole('dialog');
+            await dialog.waitFor();
+            assert.equal(await dialog.getByLabel('Slide title').inputValue(), 'Doom drop');
+            await page.keyboard.press('Escape');
+            await dialog.waitFor({ state: 'hidden' });
+            assert(await fits());
+
+            slides = all.filter((item) => item.id !== 3);
+            await page.reload();
+            await warning.waitFor();
+            assert(await fits());
+        } finally {
+            await browser.close();
+        }
+    });

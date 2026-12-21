@@ -3,7 +3,8 @@ use laravel::http::middleware::{PreventRequestForgery, Throttle};
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    admin, admin_catalog, catalog, collection_images, collections, offer, offer_slides, receipts, store,
+    admin, admin_catalog, catalog, collection_images, collections, offer, offer_slide_positions, offer_slides,
+    receipts, store,
 };
 
 pub fn routes(route: &mut Router) {
@@ -66,6 +67,7 @@ pub fn routes(route: &mut Router) {
         route.post("/offer/slides", offer_slides::store);
         route.patch("/offer/slides/{id}", offer_slides::update);
         route.delete("/offer/slides/{id}", offer_slides::destroy);
+        route.patch("/offer/slides/{id}/position", offer_slide_positions::update);
     });
 
     route

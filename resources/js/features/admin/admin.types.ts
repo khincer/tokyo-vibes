@@ -99,4 +99,4 @@ export interface AdminSlide {
     is_active: boolean;
 }
 
-export type AdminSlideTarget = Pick<AdminCollection, 'id' | 'name' | 'is_active'>;
+export type AdminSlideTarget = Pick<AdminCollection, 'id' | 'name' | 'is_active' | 'image_path'>;

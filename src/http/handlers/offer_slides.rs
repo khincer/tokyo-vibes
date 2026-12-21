@@ -26,11 +26,12 @@ struct ProductOption {
     name: String,
     slug: String,
     is_active: bool,
+    image_path: Option<String>,
 }
 
 #[derive(Deserialize)]
 pub struct SlidePath {
-    id: i64,
+    pub(super) id: i64,
 }
 
 #[laravel::input]
@@ -55,10 +56,13 @@ pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<
     )
     .select_as::<Slide>()
     .await?;
-    let products =
-        db::query!("SELECT id, name, slug, is_active FROM products WHERE currency = 'NIO' ORDER BY name, id")
-            .select_as::<ProductOption>()
-            .await?;
+    let products = db::query!(
+        "SELECT id, name, slug, is_active,
+                CASE WHEN is_active AND image_path IS NOT NULL THEN '/products/' || slug || '/image' END AS image_path
+             FROM products WHERE currency = 'NIO' ORDER BY name, id"
+    )
+    .select_as::<ProductOption>()
+    .await?;
     let collections = collections::list(true).await?;
     Ok(inertia::render("Admin/Offer", props! { slides, products, collections }))
 }

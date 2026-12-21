@@ -4,6 +4,7 @@ pub mod catalog;
 pub mod collection_images;
 pub mod collections;
 pub mod offer;
+pub mod offer_slide_positions;
 pub mod offer_slides;
 pub mod receipts;
 pub mod store;
