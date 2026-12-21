@@ -72,7 +72,17 @@ function fixture(url, populated) {
     const products = populated ? [product] : [];
     const orders = populated ? [order] : [];
     const collections = populated
-        ? [{ id: 1, name: 'Sample group', is_active: true, description: '', slug: 'group' }]
+        ? [
+              {
+                  id: 1,
+                  name: 'Sample group',
+                  is_active: true,
+                  description: '',
+                  slug: 'group',
+                  background_images: [],
+                  product_count: 0,
+              },
+          ]
         : [];
     const pages = {
         '/admin': [
@@ -583,6 +593,121 @@ for (const width of [1280, 375])
             await footer('1–15 of 20 products');
             assert.equal(await search.inputValue(), '');
             assert(await fits());
+        } finally {
+            await browser.close();
+        }
+    });
+
+for (const width of [1280, 375])
+    test('Collections grid at ' + width + 'px', async () => {
+        const browser = await chromium.launch({ channel: 'chrome' });
+        try {
+            const page = await browser.newPage({ viewport: { width, height: 800 }, serviceWorkers: 'block' });
+            page.setDefaultTimeout(5000);
+            const group = (id, name, is_active, product_count, photos, highlight_image_url = null) => ({
+                id,
+                name,
+                slug: 'group-' + id,
+                description: '',
+                is_active,
+                product_count,
+                highlight_image_url,
+                image_path: highlight_image_url,
+                background_images:
+                    highlight_image_url !== null
+                        ? [highlight_image_url]
+                        : Array.from({ length: photos }, (_, index) => '/admin/photo-' + index + '/image'),
+            });
+            const all = [
+                group(1, 'Dooms Day', true, 10, 3),
+                group(2, 'Mock Archive', false, 0, 0),
+                group(3, 'Mock Night Market', false, 2, 0, '/admin/highlight/image'),
+                group(4, 'A very long collection name that has to wrap on a phone screen', false, 1, 1),
+                group(5, 'Mock Sky Rail', false, 0, 0),
+            ];
+            let items = all;
+            await page.route('**/*', (route) => {
+                const req = route.request();
+                const url = new URL(req.url());
+                if (url.origin !== origin || req.method() !== 'GET') return route.abort();
+                if (!url.pathname.startsWith('/admin')) return route.continue();
+                if (url.pathname.endsWith('/image'))
+                    return route.fulfill({
+                        contentType: 'image/svg+xml',
+                        body: '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="400"><rect width="300" height="400" fill="#2b2e2b"/></svg>',
+                    });
+                const data = {
+                    component: 'Admin/Collections',
+                    props: { collections: items, errors: {} },
+                    url: url.pathname,
+                    version: 'test',
+                };
+                return route.fulfill({
+                    contentType: 'text/html',
+                    body:
+                        '<meta charset="utf-8"><meta name="viewport" content="width=device-width"><script data-page="app" type="application/json">' +
+                        JSON.stringify(data) +
+                        '</script><div id="app"></div><script type="module" src="/resources/js/app.ts"></script>',
+                });
+            });
+            const button = (name) => page.getByRole('button', { name, exact: true });
+            const cards = page.getByRole('list', { name: 'Collections' }).getByRole('button');
+            const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+
+            await page.goto(origin + '/admin/collections');
+            await page.getByRole('heading', { level: 1, name: 'Collections' }).waitFor();
+            await page.getByText('Add products to a collection from the Products page.', { exact: true }).waitFor();
+            assert(await fits());
+            assert.equal(await cards.count(), 5);
+            assert.equal(await button('All 5').getAttribute('aria-pressed'), 'true');
+            assert.equal(await button('Edit').count(), 0);
+            const boxes = [];
+            for (let index = 0; index < 4; index++) boxes.push(await cards.nth(index).boundingBox());
+            assert.equal(boxes.filter((box) => box.y === boxes[0].y).length, width === 1280 ? 3 : 1);
+            const first = button('Edit collection: Dooms Day');
+            assert.equal(await first.locator('img').count(), 3);
+            assert.match(await first.innerText(), /10 products/);
+            assert.match(await first.innerText(), /Visible/);
+            const empty = button('Edit collection: Mock Archive');
+            assert.match(await empty.innerText(), /No cover yet/);
+            assert.match(await empty.innerText(), /0 products/);
+            assert.match(await empty.innerText(), /Hidden/);
+            const highlighted = button('Edit collection: Mock Night Market').locator('img');
+            assert.equal(await highlighted.count(), 1);
+            assert.equal(await highlighted.getAttribute('src'), '/admin/highlight/image');
+            assert.match(await cards.nth(3).innerText(), /1 product(?!s)/);
+            if (process.env.SHOT_DIR)
+                await page.screenshot({
+                    path: process.env.SHOT_DIR + '/collections-grid-' + width + '.png',
+                    fullPage: true,
+                });
+
+            await button('Visible 1').press('Enter');
+            assert.equal(await cards.count(), 1);
+            assert.equal(await button('Visible 1').getAttribute('aria-pressed'), 'true');
+            await button('Hidden 4').press('Enter');
+            assert.equal(await cards.count(), 4);
+
+            await empty.press('Enter');
+            const dialog = page.getByRole('dialog');
+            await dialog.waitFor();
+            assert.equal(await dialog.getByLabel('Collection name').inputValue(), 'Mock Archive');
+            await page.keyboard.press('Escape');
+            await dialog.waitFor({ state: 'hidden' });
+            assert(await empty.evaluate((el) => el === document.activeElement));
+            assert(await fits());
+
+            items = all.filter((item) => item.is_active);
+            await page.reload();
+            await button('Hidden 0').click();
+            await page.getByText('No hidden collections.', { exact: true }).waitFor();
+            items = all.filter((item) => !item.is_active);
+            await page.reload();
+            await button('Visible 0').click();
+            await page.getByText('No visible collections.', { exact: true }).waitFor();
+            items = [];
+            await page.reload();
+            await page.getByText('No collections yet. Create one to group products.', { exact: true }).waitFor();
         } finally {
             await browser.close();
         }

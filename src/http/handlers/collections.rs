@@ -23,6 +23,8 @@ pub(super) struct Collection {
     pub(super) image_path: Option<String>,
     background_images: Vec<String>,
     highlight_image_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    product_count: Option<i64>,
 }
 
 #[derive(db::FromRow)]
@@ -35,6 +37,7 @@ struct CollectionRow {
     highlight_image_path: Option<String>,
     #[db(json)]
     product_images: Vec<String>,
+    product_count: i64,
 }
 
 #[derive(Deserialize)]
@@ -71,7 +74,7 @@ pub async fn index() -> laravel::Result<Page> {
 
 pub async fn admin_index(Authenticated(user): Authenticated<User>) -> laravel::Result<Page> {
     require_admin(&user)?;
-    let collections = list(true).await?;
+    let collections = collection_views(true, false, COLLECTION_BACKGROUND_LIMIT).await?;
     Ok(inertia::render("Admin/Collections", props! { collections }))
 }
 
@@ -162,7 +165,9 @@ async fn collection_views(
                     AND c.highlight_image_path IS NULL
                 ORDER BY p.created_at DESC, p.id DESC
                 LIMIT {image_limit}
-            )) AS product_images
+            )) AS product_images,
+            (SELECT count(*) FROM collection_products cp JOIN products p ON p.id = cp.product_id
+                WHERE cp.collection_id = c.id AND p.currency = 'NIO') AS product_count
          FROM collections c
          WHERE ({include_inactive} OR c.is_active)
            AND (NOT {homepage}
@@ -197,6 +202,7 @@ async fn collection_views(
                 image_path: background_images.first().cloned(),
                 background_images,
                 highlight_image_url,
+                product_count: include_inactive.then_some(row.product_count),
             }
         })
         .collect())

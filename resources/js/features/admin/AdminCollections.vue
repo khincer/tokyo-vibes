@@ -22,6 +22,20 @@ const editorOpen = ref(false);
 const selectedId = ref<number>();
 const selected = computed(() => props.collections.find((collection) => collection.id === selectedId.value));
 const notice = ref('');
+const tab = ref<'all' | 'visible' | 'hidden'>('all');
+const tabs = computed(() => {
+    const visible = props.collections.filter((collection) => collection.is_active).length;
+    return [
+        { id: 'all', label: 'All', count: props.collections.length },
+        { id: 'visible', label: 'Visible', count: visible },
+        { id: 'hidden', label: 'Hidden', count: props.collections.length - visible },
+    ] as const;
+});
+const shown = computed(() =>
+    tab.value === 'all'
+        ? props.collections
+        : props.collections.filter((collection) => collection.is_active === (tab.value === 'visible')),
+);
 const form = useForm({ name: '', description: '', is_active: false, image: null as File | null });
 const highlight = useForm({ image: null as File | null });
 const removal = useForm({});
@@ -97,38 +111,78 @@ function removeHighlight() {
         <div class="flex flex-wrap items-start justify-between gap-4">
             <div>
                 <h1 class="text-3xl font-semibold tracking-tight sm:text-4xl">Collections</h1>
-                <p class="mt-2 text-shop-muted">
-                    Group related products. Add products to a collection from the Products page.
-                </p>
+                <p class="mt-2 text-shop-muted">Add products to a collection from the Products page.</p>
             </div>
             <button type="button" :class="primaryButton" @click="edit()">Add collection</button>
         </div>
         <p v-if="notice" role="status" class="mt-4 font-semibold text-shop-accent">{{ notice }}</p>
 
-        <div :class="[panelClass, 'mt-6']">
-            <p v-if="!collections.length" class="p-5 text-shop-muted">
+        <div :class="[panelClass, 'mt-5']">
+            <p v-if="!collections.length" class="px-4 py-6 text-shop-muted sm:px-6">
                 No collections yet. Create one to group products.
             </p>
-            <ul v-else class="divide-y divide-shop-line">
-                <li
-                    v-for="collection in collections"
-                    :key="collection.id"
-                    class="flex flex-wrap items-center justify-between gap-3 p-4 sm:px-6"
-                >
-                    <div class="min-w-0">
-                        <h2 class="font-semibold wrap-break-word">{{ collection.name }}</h2>
-                        <p class="text-sm text-shop-muted">{{ collection.is_active ? 'Visible' : 'Hidden' }}</p>
-                    </div>
-                    <button
-                        type="button"
-                        :class="secondaryButton"
-                        :aria-label="'Edit collection: ' + collection.name"
-                        @click="edit(collection)"
-                    >
-                        Edit
-                    </button>
-                </li>
-            </ul>
+            <template v-else>
+                <div class="border-b border-shop-line p-3">
+                    <ul aria-label="Collection visibility" class="flex flex-wrap gap-1">
+                        <li v-for="item in tabs" :key="item.id">
+                            <button
+                                type="button"
+                                :aria-pressed="tab === item.id"
+                                class="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full px-3 text-sm font-semibold hover:bg-shop-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-shop-accent aria-pressed:bg-shop-ink aria-pressed:text-white"
+                                @click="tab = item.id"
+                            >
+                                {{ item.label }} <span class="font-normal tabular-nums">{{ item.count }}</span>
+                            </button>
+                        </li>
+                    </ul>
+                </div>
+                <p v-if="!shown.length" class="px-4 py-6 text-shop-muted sm:px-6">No {{ tab }} collections.</p>
+                <ul v-else aria-label="Collections" class="grid gap-3 p-3 sm:grid-cols-2 lg:grid-cols-3">
+                    <li v-for="collection in shown" :key="collection.id" class="min-w-0">
+                        <button
+                            type="button"
+                            :aria-label="'Edit collection: ' + collection.name"
+                            :aria-describedby="'collection-summary-' + collection.id"
+                            class="group flex h-full w-full cursor-pointer flex-col overflow-hidden rounded-xl border border-shop-line bg-shop-surface text-left hover:border-shop-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-shop-accent"
+                            @click="edit(collection)"
+                        >
+                            <span class="flex h-40 w-full gap-0.5 bg-shop-canvas">
+                                <img
+                                    v-for="image in collection.background_images"
+                                    :key="image"
+                                    :src="image"
+                                    alt=""
+                                    loading="lazy"
+                                    class="h-full min-w-0 flex-1 object-cover"
+                                />
+                                <span v-if="!collection.background_images.length" class="m-auto text-sm text-shop-muted"
+                                    >No cover yet</span
+                                >
+                            </span>
+                            <span :id="'collection-summary-' + collection.id" class="grid w-full gap-1 p-3">
+                                <span class="flex items-start justify-between gap-2">
+                                    <span class="min-w-0 font-semibold wrap-anywhere group-hover:text-shop-accent">{{
+                                        collection.name
+                                    }}</span>
+                                    <span
+                                        class="shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold"
+                                        :class="
+                                            collection.is_active
+                                                ? 'bg-green-100 text-green-800'
+                                                : 'bg-slate-100 text-slate-600'
+                                        "
+                                        >{{ collection.is_active ? 'Visible' : 'Hidden' }}</span
+                                    >
+                                </span>
+                                <span class="text-sm text-shop-muted tabular-nums">
+                                    {{ collection.product_count }}
+                                    {{ collection.product_count === 1 ? 'product' : 'products' }}
+                                </span>
+                            </span>
+                        </button>
+                    </li>
+                </ul>
+            </template>
         </div>
 
         <AdminDialog v-model:open="editorOpen" :title="selected ? 'Edit collection' : 'Add collection'">

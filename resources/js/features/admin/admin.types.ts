@@ -70,6 +70,8 @@ export interface AdminCollection {
     description: string;
     image_path: string | null;
     highlight_image_url?: string | null;
+    background_images: string[];
+    product_count: number;
     is_active: boolean;
 }
 
