@@ -3,6 +3,7 @@ import { Link, usePage } from '@inertiajs/vue3';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
 import { formatMoney } from '../../lib/format-money';
 import CheckoutModal from '../checkout/CheckoutModal.vue';
+import { acknowledgeAdd, justAdded } from './cart-overlay';
 import CartLineEditor from './CartLineEditor.vue';
 import type { CartProps } from './cart.types';
 
@@ -20,11 +21,6 @@ const cart = ref<CartProps>();
 let pending: AbortController | undefined;
 const page = usePage();
 const count = computed(() => Number(page.props.cartCount ?? 0));
-const bumped = ref(false);
-
-watch(count, (value, previous) => {
-    if (value > previous) bumped.value = true;
-});
 
 async function refreshCart(status?: string) {
     pending?.abort();
@@ -105,6 +101,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
     pending?.abort();
+    acknowledgeAdd(false);
     document.removeEventListener('pointerdown', dismissOutside);
     document.removeEventListener('keydown', dismissOnEscape);
 });
@@ -135,83 +132,91 @@ onBeforeUnmount(() => {
                 v-if="count"
                 aria-hidden="true"
                 class="grid h-5 min-w-5 place-items-center rounded-full bg-shop-accent px-1 text-xs font-semibold text-white tabular-nums"
-                :class="{ 'motion-safe:animate-bump': bumped }"
-                @animationend="bumped = false"
+                :class="{ 'motion-safe:animate-bump': justAdded }"
             >
                 {{ count }}
             </span>
             <span v-if="count" class="sr-only">, {{ count }} {{ count === 1 ? 'item' : 'items' }}</span>
         </button>
-        <span role="status" class="sr-only">{{ bumped ? 'Added to cart' : '' }}</span>
-        <section
-            v-if="cartOpen"
-            :id="id"
-            :aria-labelledby="id + '-title'"
-            class="absolute inset-x-4 top-full z-30 ml-auto flex max-h-[min(70dvh,36rem)] max-w-sm flex-col overflow-hidden rounded-xl border border-shop-line bg-shop-surface shadow-lg sm:right-8 sm:left-auto sm:w-96"
+        <span role="status" class="sr-only">{{ justAdded ? 'Added to cart' : '' }}</span>
+        <!-- A closing drawer is inert so it cannot take clicks, focus or screen-reader attention. -->
+        <Transition
+            enter-active-class="motion-safe:transition-[opacity,translate] motion-safe:duration-180 motion-safe:ease-out"
+            enter-from-class="motion-safe:-translate-y-2 motion-safe:opacity-0"
+            leave-active-class="pointer-events-none motion-reduce:hidden motion-safe:transition-[opacity,translate] motion-safe:duration-140 motion-safe:ease-in"
+            leave-to-class="motion-safe:-translate-y-2 motion-safe:opacity-0"
+            @before-leave="(element) => element.setAttribute('inert', '')"
         >
-            <div class="flex shrink-0 items-center justify-between gap-3 border-b border-shop-line px-4 py-2">
-                <h2 :id="id + '-title'" ref="heading" tabindex="-1" class="text-base font-semibold outline-none">
-                    Your cart
-                </h2>
-                <button
-                    type="button"
-                    class="min-h-11 rounded-md px-2 text-sm font-semibold text-shop-muted hover:bg-shop-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-shop-accent"
-                    aria-label="Close cart"
-                    @click="closeCart(true)"
-                >
-                    Close
-                </button>
-            </div>
-            <div class="min-h-0 overflow-y-auto overscroll-contain px-4" :aria-busy="loading">
-                <p v-if="notice" role="status" class="mt-3 rounded-md bg-shop-tint p-2 text-sm">{{ notice }}</p>
-                <p v-if="loading && !cart" role="status" class="py-4 text-sm text-shop-muted">Loading cart…</p>
-                <div v-else-if="failed" class="grid justify-items-start py-4 text-sm">
-                    <p role="alert" class="text-shop-error">Could not load your cart.</p>
+            <section
+                v-if="cartOpen"
+                :id="id"
+                :aria-labelledby="id + '-title'"
+                class="absolute inset-x-4 top-full z-30 ml-auto flex max-h-[min(70dvh,36rem)] max-w-sm flex-col overflow-hidden rounded-xl border border-shop-line bg-shop-surface shadow-lg sm:right-8 sm:left-auto sm:w-96"
+            >
+                <div class="flex shrink-0 items-center justify-between gap-3 border-b border-shop-line px-4 py-2">
+                    <h2 :id="id + '-title'" ref="heading" tabindex="-1" class="text-base font-semibold outline-none">
+                        Your cart
+                    </h2>
                     <button
                         type="button"
-                        class="min-h-11 font-semibold text-shop-accent underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-shop-accent"
-                        @click="refreshCart()"
+                        class="min-h-11 rounded-md px-2 text-sm font-semibold text-shop-muted hover:bg-shop-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-shop-accent"
+                        aria-label="Close cart"
+                        @click="closeCart(true)"
                     >
-                        Try again
+                        Close
                     </button>
                 </div>
-                <ul v-else-if="cart?.items.length" class="divide-y divide-shop-line">
-                    <CartLineEditor
-                        v-for="item in cart.items"
-                        :key="item.item_key"
-                        :item="item"
-                        :currency="cart.currency"
-                        :busy="busy || loading"
-                        :set-busy="(value) => (busy = value)"
-                        @changed="cartChanged"
-                    />
-                </ul>
-                <div v-else-if="cart" class="py-4 text-sm">
-                    <p class="text-shop-muted">Your cart is empty.</p>
-                    <Link
-                        href="/products"
-                        class="inline-flex min-h-11 items-center font-semibold text-shop-accent underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-shop-accent"
-                        @click="closeCart()"
+                <div class="min-h-0 overflow-y-auto overscroll-contain px-4" :aria-busy="loading">
+                    <p v-if="notice" role="status" class="mt-3 rounded-md bg-shop-tint p-2 text-sm">{{ notice }}</p>
+                    <p v-if="loading && !cart" role="status" class="py-4 text-sm text-shop-muted">Loading cart…</p>
+                    <div v-else-if="failed" class="grid justify-items-start py-4 text-sm">
+                        <p role="alert" class="text-shop-error">Could not load your cart.</p>
+                        <button
+                            type="button"
+                            class="min-h-11 font-semibold text-shop-accent underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-shop-accent"
+                            @click="refreshCart()"
+                        >
+                            Try again
+                        </button>
+                    </div>
+                    <ul v-else-if="cart?.items.length" class="divide-y divide-shop-line">
+                        <CartLineEditor
+                            v-for="item in cart.items"
+                            :key="item.item_key"
+                            :item="item"
+                            :currency="cart.currency"
+                            :busy="busy || loading"
+                            :set-busy="(value) => (busy = value)"
+                            @changed="cartChanged"
+                        />
+                    </ul>
+                    <div v-else-if="cart" class="py-4 text-sm">
+                        <p class="text-shop-muted">Your cart is empty.</p>
+                        <Link
+                            href="/products"
+                            class="inline-flex min-h-11 items-center font-semibold text-shop-accent underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-shop-accent"
+                            @click="closeCart()"
+                        >
+                            Browse products
+                        </Link>
+                    </div>
+                </div>
+                <div v-if="!failed && cart?.items.length" class="shrink-0 border-t border-shop-line px-4 py-3">
+                    <div class="mb-2 flex flex-wrap justify-between gap-2 text-sm font-semibold tabular-nums">
+                        <span>Total</span>
+                        <span>{{ formatMoney(cart.totalCents, cart.currency) }}</span>
+                    </div>
+                    <button
+                        type="button"
+                        :disabled="busy || loading"
+                        class="min-h-11 w-full rounded-lg bg-shop-accent px-4 text-sm font-semibold text-white hover:bg-shop-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-shop-accent disabled:opacity-60"
+                        @click="openCheckout"
                     >
-                        Browse products
-                    </Link>
+                        Continue to checkout
+                    </button>
                 </div>
-            </div>
-            <div v-if="!failed && cart?.items.length" class="shrink-0 border-t border-shop-line px-4 py-3">
-                <div class="mb-2 flex flex-wrap justify-between gap-2 text-sm font-semibold tabular-nums">
-                    <span>Total</span>
-                    <span>{{ formatMoney(cart.totalCents, cart.currency) }}</span>
-                </div>
-                <button
-                    type="button"
-                    :disabled="busy || loading"
-                    class="min-h-11 w-full rounded-lg bg-shop-accent px-4 text-sm font-semibold text-white hover:bg-shop-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-shop-accent disabled:opacity-60"
-                    @click="openCheckout"
-                >
-                    Continue to checkout
-                </button>
-            </div>
-        </section>
+            </section>
+        </Transition>
         <CheckoutModal v-model:open="checkoutOpen" @back-to-cart="showCart" />
     </div>
 </template>

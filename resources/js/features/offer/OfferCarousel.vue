@@ -1,3 +1,8 @@
+<script lang="ts">
+// Outlives Inertia remounts, so returning to the home page does not replay the entrance.
+let entrancePlayed = false;
+</script>
+
 <script setup lang="ts">
 import { Link } from '@inertiajs/vue3';
 import { computed, reactive, ref } from 'vue';
@@ -10,8 +15,8 @@ const props = defineProps<{ slides: OfferSlide[] }>();
 const selected = ref(0);
 const position = computed(() => Math.min(selected.value, Math.max(0, props.slides.length - 1)));
 const slide = computed(() => props.slides[position.value]);
-// Collection artwork wipes in once, when the banner first appears; later slides swap in place.
-const entry = ref<'hidden' | 'wiping' | 'done'>(props.slides[0]?.href.startsWith('/products?') ? 'hidden' : 'done');
+// Artwork settles in once, when the banner first appears; later slides swap in place.
+const entry = ref<'hidden' | 'settling' | 'done'>(!entrancePlayed && props.slides[0]?.image_path ? 'hidden' : 'done');
 // Collection art is scenery and may be cropped; a product photo must stay whole.
 const cropped = computed(() => slide.value?.href.startsWith('/products?'));
 const colors = reactive<Record<string, PanelColors>>({});
@@ -23,7 +28,9 @@ function imageLoaded(event: Event) {
     const image = event.target as HTMLImageElement;
     const found = panelColors(image);
     if (found && slide.value?.image_path) colors[slide.value.image_path] = found;
-    if (entry.value === 'hidden') entry.value = 'wiping';
+    if (entry.value !== 'hidden') return;
+    entry.value = 'settling';
+    entrancePlayed = true;
 }
 
 function step(direction: -1 | 1) {
@@ -82,10 +89,6 @@ function step(direction: -1 | 1) {
             <div
                 v-if="slide.image_path"
                 class="relative min-h-48 min-w-0 max-[30rem]:order-first"
-                :class="{
-                    'motion-safe:[clip-path:inset(0_100%_0_0)]': entry === 'hidden',
-                    'motion-safe:animate-wipe': entry === 'wiping',
-                }"
                 @load.capture="imageLoaded"
                 @error.capture="entry = 'done'"
                 @animationend="entry = 'done'"
@@ -97,7 +100,11 @@ function step(direction: -1 | 1) {
                     eager
                     wide
                     class="absolute! inset-0 h-full aspect-auto! md:min-h-0!"
-                    :class="{ '[&_img]:object-cover!': cropped }"
+                    :class="{
+                        '[&_img]:object-cover!': cropped,
+                        'motion-safe:[&_img]:opacity-0': entry === 'hidden',
+                        'motion-safe:[&_img]:animate-settle': entry === 'settling',
+                    }"
                 />
             </div>
         </div>

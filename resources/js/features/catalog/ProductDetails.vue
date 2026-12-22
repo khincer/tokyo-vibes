@@ -3,7 +3,7 @@ import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
 import { ref } from 'vue';
 import StorefrontLayout from '../../layouts/StorefrontLayout.vue';
 import { formatMoney } from '../../lib/format-money';
-import { overlayHeaders } from '../cart/cart-overlay';
+import { acknowledgeAdd, overlayHeaders } from '../cart/cart-overlay';
 import QuantityStepper from '../cart/QuantityStepper.vue';
 import { catalogReturnUrl } from './catalog-url';
 import type { CatalogProduct, ProductSuggestions } from './catalog.types';
@@ -38,6 +38,9 @@ function addToCart() {
     form.post('/cart/items', {
         headers: overlayHeaders,
         preserveScroll: true,
+        onStart: () => acknowledgeAdd(false),
+        // A refused add still redirects successfully, with the reason in `status`.
+        onSuccess: (page) => acknowledgeAdd(!page.props.status),
     });
 }
 </script>

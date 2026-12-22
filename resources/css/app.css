@@ -19,7 +19,7 @@
     --color-shop-error: #922a36;
     --color-shop-error-bg: #fff2f3;
 
-    --animate-wipe: wipe 450ms ease-out both;
+    --animate-settle: settle 250ms ease-out both;
 
     --animate-bump: bump 450ms ease-out;
 
@@ -29,13 +29,10 @@
         }
     }
 
-    @keyframes wipe {
+    @keyframes settle {
         from {
-            clip-path: inset(0 100% 0 0);
-        }
-
-        to {
-            clip-path: inset(0);
+            opacity: 0;
+            transform: scale(1.04);
         }
     }
 }
