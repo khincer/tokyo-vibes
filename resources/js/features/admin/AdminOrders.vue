@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { shortReference } from '../../lib/short-reference';
 import { Head, Link, router } from '@inertiajs/vue3';
 import { computed, ref, watch } from 'vue';
 import { formatMoney } from '../../lib/format-money';
@@ -100,7 +101,7 @@ function openRow(order: OrderSummary, event: MouseEvent) {
                         >
                             <td class="px-4 py-3">
                                 <Link :href="'/admin/orders/' + order.id" :class="[orderLink, 'break-all']">{{
-                                    order.order_number
+                                    shortReference(order.order_number)
                                 }}</Link>
                             </td>
                             <td class="px-4 py-3 wrap-anywhere">{{ order.customer_name }}</td>

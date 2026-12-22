@@ -71,6 +71,21 @@ async fn every_order_is_reachable_and_the_page_is_clamped(app: Application) -> l
 }
 
 #[laravel::test]
+async fn the_short_reference_shown_to_shoppers_finds_the_order(app: Application) -> laravel::Result<()> {
+    let admin = admin().await?;
+    order("TV-276d8e4d591d47fab641063b4a446a16", "Ana", "pending", "2026-01-01").await?;
+    order("TV-99999999591d47fab641063b4a446a16", "Berta", "pending", "2026-01-02").await?;
+    app.get("/admin/orders?search=TV-276D-8E4D")
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .has_count("orders", 1)
+        .equals("orders.0.customer_name", "Ana")
+        .equals("counts.pending", 1);
+    Ok(())
+}
+
+#[laravel::test]
 async fn status_filters_the_list_and_counts_follow_the_search(app: Application) -> laravel::Result<()> {
     let admin = admin().await?;
     order("A-1", "Ana", "pending", "2026-01-01").await?;

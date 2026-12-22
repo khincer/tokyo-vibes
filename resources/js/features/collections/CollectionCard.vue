@@ -16,7 +16,7 @@ onMounted(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     timer = window.setInterval(() => {
         if (!paused.value) frame.value += 1;
-    }, 1000);
+    }, 3000);
 });
 onBeforeUnmount(() => window.clearInterval(timer));
 </script>
@@ -24,7 +24,7 @@ onBeforeUnmount(() => window.clearInterval(timer));
 <template>
     <Link
         :href="catalogUrl({ sort: 'recent', collection: collection.slug })"
-        class="group relative isolate flex h-full min-h-32 items-end overflow-hidden rounded-xl border border-shop-line bg-shop-tint hover:border-shop-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-shop-accent"
+        class="group relative isolate flex h-full min-h-72 items-end overflow-hidden rounded-xl border border-shop-line bg-shop-tint hover:border-shop-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-shop-accent"
         @mouseenter="paused = true"
         @mouseleave="paused = false"
         @focus="paused = true"
@@ -39,7 +39,7 @@ onBeforeUnmount(() => window.clearInterval(timer));
                 loading="lazy"
                 width="640"
                 height="480"
-                class="absolute inset-0 size-full object-cover transition-opacity duration-300"
+                class="absolute inset-0 size-full object-cover transition-opacity duration-500"
                 :class="index === current ? 'opacity-100' : 'opacity-0'"
                 @error="failedSources.add(src)"
             />

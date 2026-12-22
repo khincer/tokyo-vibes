@@ -29,6 +29,11 @@ async fn cart_dropdown_uses_private_json_and_mutations_return_to_the_current_sho
         .form([("quantity", "2")])
         .await;
     updated.assert_redirect_to(catalog_page);
+    app.get("/")
+        .with_cookies_from(&updated)
+        .await
+        .assert_inertia()
+        .equals("cartCount", 2);
     let dropdown = app
         .get("/cart")
         .header("accept", "application/json")
@@ -38,6 +43,7 @@ async fn cart_dropdown_uses_private_json_and_mutations_return_to_the_current_sho
         .assert_ok()
         .assert_header("cache-control", "private, no-store")
         .assert_json_path("items.0.quantity", 2)
+        .assert_json_path("items.0.image_url", serde_json::Value::Null)
         .assert_json_path("currency", "NIO")
         .assert_json_path("totalCents", 2400)
         .assert_json_missing_path("checkoutKey");
@@ -61,7 +67,7 @@ async fn cart_dropdown_uses_private_json_and_mutations_return_to_the_current_sho
 }
 
 #[laravel::test]
-async fn a_checkout_retry_returns_the_same_private_receipt(app: Application) -> laravel::Result<()> {
+async fn a_checkout_retry_returns_the_same_order_link(app: Application) -> laravel::Result<()> {
     let id = product().await?.to_string();
     let cart = app
         .post("/cart/items")
@@ -83,7 +89,7 @@ async fn a_checkout_retry_returns_the_same_private_receipt(app: Application) -> 
         .form(details(&key))
         .await;
     first.assert_redirect();
-    let receipt = first.header("location").expect("private receipt location");
+    let receipt = first.header("location").expect("order link");
     app.post("/checkout")
         .with_cookies_from(&first)
         .form(details(&key))
@@ -102,23 +108,7 @@ async fn a_checkout_retry_returns_the_same_private_receipt(app: Application) -> 
     app.assert_database_has("orders", serde_json::json!({"currency":"NIO","total_cents":2400}))
         .await;
     app.get(receipt).with_cookies_from(&first).await.assert_ok();
-    app.get(receipt).await.assert_not_found();
-    let other_cart = app
-        .post("/cart/items")
-        .form([("product_id", id.as_str()), ("quantity", "1")])
-        .await;
-    let other_checkout = app
-        .get("/checkout")
-        .header("accept", "application/json")
-        .with_cookies_from(&other_cart)
-        .await;
-    other_checkout
-        .assert_ok()
-        .assert_session_present("store.checkout_session_id");
-    app.get(receipt)
-        .with_cookies_from(&other_checkout)
-        .await
-        .assert_not_found();
+    app.get(receipt).await.assert_ok();
     Ok(())
 }
 
@@ -519,5 +509,33 @@ async fn checkout_rejects_placeholder_and_malformed_phone_numbers(app: Applicati
             .await
             .assert_valid(&["customer_phone"]);
     }
+    Ok(())
+}
+
+#[laravel::test]
+async fn checkout_rejects_names_without_letters_and_addresses_too_short_to_deliver(
+    app: Application,
+) -> laravel::Result<()> {
+    let key = "k".repeat(48);
+    for name in ["12345", "J", "--"] {
+        let mut fields = details(&key);
+        fields[1] = ("customer_name", name);
+        app.post("/checkout")
+            .form(fields)
+            .await
+            .assert_invalid(&["customer_name"]);
+    }
+    let mut fields = details(&key);
+    fields[3] = ("delivery_address", "casa");
+    app.post("/checkout")
+        .form(fields)
+        .await
+        .assert_invalid(&["delivery_address"]);
+    let mut fields = details(&key);
+    fields[1] = ("customer_name", "Li Ñu");
+    app.post("/checkout")
+        .form(fields)
+        .await
+        .assert_valid(&["customer_name", "delivery_address"]);
     Ok(())
 }

@@ -5,6 +5,7 @@ export interface CartItem {
     unit_price_cents: number;
     quantity: number;
     line_total_cents: number;
+    image_url: string | null;
 }
 
 export interface CartProps {

@@ -130,6 +130,9 @@ async fn create_product(form: &NewProduct, image_path: Option<&str>) -> laravel:
                 if let Some(collection_ids) = &form.collection_ids {
                     replace_memberships(tx, id, collection_ids).await?;
                 }
+                if category == "shirt" {
+                    add_shirt_sizes(tx, id).await?;
+                }
                 return Ok(());
             }
         }
@@ -155,6 +158,12 @@ pub async fn update(
     let is_active = form.is_active.present().copied();
     let category = form.category.present().map(String::as_str);
     let updated = db::transaction(async |tx| {
+        let previous = db::query!(
+            tx,
+            "SELECT category FROM products WHERE id = {path.product_id} FOR UPDATE"
+        )
+        .scalar::<String>()
+        .await?;
         let updated = db::query!(
             tx,
             "UPDATE products SET name = COALESCE({name}, name),
@@ -166,6 +175,11 @@ pub async fn update(
         .update()
         .await?;
         if updated > 0
+            && let Some(previous) = &previous
+        {
+            apply_size_rule(tx, path.product_id, previous, category.unwrap_or(previous)).await?;
+        }
+        if updated > 0
             && let Some(collection_ids) = &form.collection_ids
         {
             replace_memberships(tx, path.product_id, collection_ids).await?;
@@ -174,6 +188,61 @@ pub async fn update(
     })
     .await?;
     redirect_after_update(updated, &request)
+}
+
+/// Shirts always require a size; leaving the category retires the automatic ones.
+async fn apply_size_rule(
+    tx: &mut db::AnyTransaction<'_>,
+    product_id: i64,
+    previous: &str,
+    category: &str,
+) -> laravel::Result<()> {
+    if category == "shirt" {
+        if previous == "shirt" {
+            db::query!(
+                tx,
+                "UPDATE products SET requires_variant = true WHERE id = {product_id}"
+            )
+            .update()
+            .await?;
+        } else {
+            add_shirt_sizes(tx, product_id).await?;
+        }
+    } else if previous == "shirt" {
+        db::query!(
+            tx,
+            "UPDATE product_variants SET is_active = false, updated_at = now()
+             WHERE product_id = {product_id} AND name IN ('S', 'M', 'L', 'XL')"
+        )
+        .update()
+        .await?;
+        db::query!(
+            tx,
+            "UPDATE products SET requires_variant = false WHERE id = {product_id}"
+        )
+        .update()
+        .await?;
+    }
+    Ok(())
+}
+
+async fn add_shirt_sizes(tx: &mut db::AnyTransaction<'_>, product_id: i64) -> laravel::Result<()> {
+    for (name, sort_order) in [("S", 10), ("M", 20), ("L", 30), ("XL", 40)] {
+        db::query!(
+            tx,
+            "INSERT INTO product_variants (product_id, name, sort_order) VALUES ({product_id}, {name}, {sort_order})
+             ON CONFLICT (product_id, name) DO UPDATE SET is_active = true, updated_at = now()"
+        )
+        .insert()
+        .await?;
+    }
+    db::query!(
+        tx,
+        "UPDATE products SET requires_variant = true WHERE id = {product_id}"
+    )
+    .update()
+    .await?;
+    Ok(())
 }
 
 async fn replace_memberships(

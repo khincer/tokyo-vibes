@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { Link } from '@inertiajs/vue3';
-import { computed, ref } from 'vue';
+import { computed, reactive, ref } from 'vue';
 import ProductMedia from '../catalog/ProductMedia.vue';
+import { panelColors, type PanelColors } from './panel-color';
 import type { OfferSlide } from './offer.types';
 
 const props = defineProps<{ slides: OfferSlide[] }>();
@@ -11,8 +12,19 @@ const position = computed(() => Math.min(selected.value, Math.max(0, props.slide
 const slide = computed(() => props.slides[position.value]);
 // Collection artwork wipes in once, when the banner first appears; later slides swap in place.
 const entry = ref<'hidden' | 'wiping' | 'done'>(props.slides[0]?.href.startsWith('/products?') ? 'hidden' : 'done');
+// Collection art is scenery and may be cropped; a product photo must stay whole.
+const cropped = computed(() => slide.value?.href.startsWith('/products?'));
+const colors = reactive<Record<string, PanelColors>>({});
+const panel = computed(() => (cropped.value ? colors[slide.value?.image_path ?? ''] : undefined));
 const control =
     'inline-grid size-11 cursor-pointer place-items-center rounded-lg border border-shop-control bg-shop-surface hover:bg-shop-tint active:bg-shop-line focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-shop-accent';
+
+function imageLoaded(event: Event) {
+    const image = event.target as HTMLImageElement;
+    const found = panelColors(image);
+    if (found && slide.value?.image_path) colors[slide.value.image_path] = found;
+    if (entry.value === 'hidden') entry.value = 'wiping';
+}
 
 function step(direction: -1 | 1) {
     const count = props.slides.length;
@@ -32,37 +44,49 @@ function step(direction: -1 | 1) {
         <div
             aria-live="polite"
             aria-atomic="true"
-            class="grid min-h-44"
-            :class="slide.image_path ? 'min-[30rem]:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)]' : ''"
+            class="grid min-h-44 md:min-h-96"
+            :class="slide.image_path ? 'min-[30rem]:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]' : ''"
         >
             <div
                 :key="slide.id"
                 role="group"
                 aria-roledescription="slide"
                 :aria-label="`${position + 1} of ${slides.length}`"
-                class="grid min-w-0 content-center justify-items-start gap-2 p-4 sm:gap-3 sm:p-5"
+                class="grid min-w-0 content-center justify-items-start gap-2 p-4 transition-colors duration-300 sm:gap-3 sm:p-5"
+                :class="panel ? 'text-white' : ''"
+                :style="{ backgroundColor: panel?.panel }"
             >
                 <h2 class="text-2xl leading-tight font-semibold tracking-tight wrap-break-word sm:text-3xl">
                     {{ slide.title }}
                 </h2>
-                <p v-if="slide.description" class="max-w-prose text-sm wrap-break-word text-shop-muted">
+                <p
+                    v-if="slide.description"
+                    class="max-w-prose text-sm wrap-break-word"
+                    :class="panel ? 'text-white/85' : 'text-shop-muted'"
+                >
                     {{ slide.description }}
                 </p>
                 <Link
                     :href="slide.href"
-                    class="inline-flex min-h-11 items-center rounded-md bg-shop-accent px-3 text-sm font-semibold text-white hover:bg-shop-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-shop-accent"
+                    class="inline-flex min-h-11 items-center justify-center rounded-md px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 max-[30rem]:justify-self-stretch"
+                    :class="
+                        panel
+                            ? 'hover:brightness-110 focus-visible:outline-white'
+                            : 'bg-shop-accent text-white hover:bg-shop-accent-hover focus-visible:outline-shop-accent'
+                    "
+                    :style="panel ? { backgroundColor: panel.accent, color: panel.panel } : undefined"
                 >
                     {{ slide.href.startsWith('/products/') ? 'View product' : 'Shop collection' }}
                 </Link>
             </div>
             <div
                 v-if="slide.image_path"
-                class="min-[30rem]:min-h-36 relative min-h-32 min-w-0"
+                class="relative min-h-48 min-w-0 max-[30rem]:order-first"
                 :class="{
                     'motion-safe:[clip-path:inset(0_100%_0_0)]': entry === 'hidden',
                     'motion-safe:animate-wipe': entry === 'wiping',
                 }"
-                @load.capture="entry = entry === 'hidden' ? 'wiping' : entry"
+                @load.capture="imageLoaded"
                 @error.capture="entry = 'done'"
                 @animationend="entry = 'done'"
             >
@@ -73,6 +97,7 @@ function step(direction: -1 | 1) {
                     eager
                     wide
                     class="absolute! inset-0 h-full aspect-auto! md:min-h-0!"
+                    :class="{ '[&_img]:object-cover!': cropped }"
                 />
             </div>
         </div>

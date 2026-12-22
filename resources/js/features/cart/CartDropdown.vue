@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { Link } from '@inertiajs/vue3';
-import { nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
+import { Link, usePage } from '@inertiajs/vue3';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
 import { formatMoney } from '../../lib/format-money';
 import CheckoutModal from '../checkout/CheckoutModal.vue';
-import { cartOpenEvent } from './cart-overlay';
 import CartLineEditor from './CartLineEditor.vue';
 import type { CartProps } from './cart.types';
 
@@ -19,6 +18,13 @@ const failed = ref(false);
 const notice = ref('');
 const cart = ref<CartProps>();
 let pending: AbortController | undefined;
+const page = usePage();
+const count = computed(() => Number(page.props.cartCount ?? 0));
+const bumped = ref(false);
+
+watch(count, (value, previous) => {
+    if (value > previous) bumped.value = true;
+});
 
 async function refreshCart(status?: string) {
     pending?.abort();
@@ -90,7 +96,6 @@ watch(checkoutOpen, (open) => {
 });
 
 onMounted(() => {
-    document.addEventListener(cartOpenEvent, showCart);
     document.addEventListener('pointerdown', dismissOutside);
     document.addEventListener('keydown', dismissOnEscape);
     const query = new URLSearchParams(window.location.search);
@@ -100,7 +105,6 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
     pending?.abort();
-    document.removeEventListener(cartOpenEvent, showCart);
     document.removeEventListener('pointerdown', dismissOutside);
     document.removeEventListener('keydown', dismissOnEscape);
 });
@@ -127,7 +131,18 @@ onBeforeUnmount(() => {
                 <path d="M4 6h12l1 11H3L4 6Zm3 2V5a3 3 0 1 1 6 0v3" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
             Cart
+            <span
+                v-if="count"
+                aria-hidden="true"
+                class="grid h-5 min-w-5 place-items-center rounded-full bg-shop-accent px-1 text-xs font-semibold text-white tabular-nums"
+                :class="{ 'motion-safe:animate-bump': bumped }"
+                @animationend="bumped = false"
+            >
+                {{ count }}
+            </span>
+            <span v-if="count" class="sr-only">, {{ count }} {{ count === 1 ? 'item' : 'items' }}</span>
         </button>
+        <span role="status" class="sr-only">{{ bumped ? 'Added to cart' : '' }}</span>
         <section
             v-if="cartOpen"
             :id="id"

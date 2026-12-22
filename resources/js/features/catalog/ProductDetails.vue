@@ -3,7 +3,8 @@ import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
 import { ref } from 'vue';
 import StorefrontLayout from '../../layouts/StorefrontLayout.vue';
 import { formatMoney } from '../../lib/format-money';
-import { openStoreCart, overlayHeaders } from '../cart/cart-overlay';
+import { overlayHeaders } from '../cart/cart-overlay';
+import QuantityStepper from '../cart/QuantityStepper.vue';
 import { catalogReturnUrl } from './catalog-url';
 import type { CatalogProduct, ProductSuggestions } from './catalog.types';
 import ProductGrid from './ProductGrid.vue';
@@ -19,6 +20,7 @@ const props = defineProps<{
 const backUrl = catalogReturnUrl(usePage().url);
 const browsing = backUrl.slice('/products'.length);
 const selectedOption = ref('');
+const sized = props.product.category === 'shirt';
 const form = useForm({
     product_id: props.product.id,
     variant_id: null as number | null,
@@ -28,7 +30,7 @@ const form = useForm({
 function addToCart() {
     const variant = props.product.variants.find(({ id }) => String(id) === selectedOption.value);
     if (!variant && (props.product.requires_variant || selectedOption.value !== '')) {
-        form.setError('variant_id', 'Choose an available option.');
+        form.setError('variant_id', sized ? 'Choose a size.' : 'Choose an available option.');
         return;
     }
 
@@ -36,9 +38,6 @@ function addToCart() {
     form.post('/cart/items', {
         headers: overlayHeaders,
         preserveScroll: true,
-        onSuccess: (page) => {
-            if (!page.props.status) openStoreCart();
-        },
     });
 }
 </script>
@@ -89,7 +88,40 @@ function addToCart() {
                         This product is currently unavailable.
                     </p>
                     <form v-else class="grid gap-4" @submit.prevent="addToCart">
-                        <div v-if="product.variants.length" class="grid gap-1.5">
+                        <fieldset
+                            v-if="sized && product.variants.length"
+                            class="min-w-0"
+                            :aria-describedby="form.errors.variant_id ? 'variant-error' : undefined"
+                        >
+                            <legend class="mb-1.5 text-sm font-semibold">Size</legend>
+                            <div class="flex flex-wrap gap-2">
+                                <label v-for="variant in product.variants" :key="variant.id" class="cursor-pointer">
+                                    <input
+                                        v-model="selectedOption"
+                                        type="radio"
+                                        name="variant_id"
+                                        :value="String(variant.id)"
+                                        :required="product.requires_variant"
+                                        class="peer sr-only"
+                                        @change="form.clearErrors('variant_id')"
+                                    />
+                                    <span
+                                        class="grid min-h-11 min-w-11 place-items-center rounded-lg border border-shop-control bg-shop-surface px-3 font-semibold peer-checked:border-shop-accent peer-checked:bg-shop-accent peer-checked:text-white peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-shop-accent"
+                                    >
+                                        {{ variant.name }}
+                                    </span>
+                                </label>
+                            </div>
+                            <p
+                                v-if="form.errors.variant_id"
+                                id="variant-error"
+                                role="alert"
+                                class="mt-1.5 text-sm text-shop-error"
+                            >
+                                {{ form.errors.variant_id }}
+                            </p>
+                        </fieldset>
+                        <div v-else-if="product.variants.length" class="grid gap-1.5">
                             <label for="variant" class="text-sm font-semibold">
                                 Option
                                 <span v-if="!product.requires_variant" class="font-normal text-shop-muted"
@@ -127,19 +159,11 @@ function addToCart() {
                         </div>
                         <div class="grid justify-items-start gap-1.5">
                             <label for="quantity" class="text-sm font-semibold">Quantity</label>
-                            <input
+                            <QuantityStepper
                                 id="quantity"
-                                v-model.number="form.quantity"
-                                type="number"
-                                name="quantity"
-                                inputmode="numeric"
-                                min="1"
-                                max="99"
-                                step="1"
-                                required
-                                :aria-invalid="form.errors.quantity ? 'true' : undefined"
-                                :aria-describedby="form.errors.quantity ? 'quantity-error' : undefined"
-                                class="min-h-11 w-24 rounded-lg border border-shop-control bg-shop-surface px-3 tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-shop-accent"
+                                v-model="form.quantity"
+                                :invalid="Boolean(form.errors.quantity)"
+                                :describedby="form.errors.quantity ? 'quantity-error' : undefined"
                             />
                             <p
                                 v-if="form.errors.quantity"

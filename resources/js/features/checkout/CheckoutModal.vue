@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { useForm } from '@inertiajs/vue3';
-import { nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
 import { overlayHeaders } from '../cart/cart-overlay';
-import OrderSummary from '../orders/OrderSummary.vue';
+import { formatMoney } from '../../lib/format-money';
+import CheckoutItems from './CheckoutItems.vue';
 import { checkoutDraft, clearCheckoutDraft } from './checkout-draft';
 import type { CheckoutReview } from './checkout.types';
-import { phoneError, phoneHint } from './phone';
+import { deliveryErrors, phoneDigits } from './validation';
 
 const open = defineModel<boolean>('open', { required: true });
 const emit = defineEmits<{ 'back-to-cart': [] }>();
@@ -19,6 +20,11 @@ const loading = ref(false);
 const reviewError = ref('');
 const submitError = ref('');
 const notice = ref('');
+const removed = ref(0);
+const showNotes = ref(Boolean(checkoutDraft.notes));
+const notesField = ref<HTMLTextAreaElement | null>(null);
+const itemCount = computed(() => review.value?.items.reduce((sum, item) => sum + item.quantity, 0) ?? 0);
+const emptyCart = computed(() => review.value?.items.length === 0);
 const form = useForm({ ...checkoutDraft });
 let reviewRequest: AbortController | null = null;
 
@@ -26,8 +32,10 @@ const inputClass =
     'min-h-11 w-full rounded-lg border border-shop-control bg-shop-surface px-3 py-2 text-shop-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-shop-accent aria-invalid:border-shop-error';
 const secondaryClass =
     'min-h-11 rounded-lg border border-shop-control bg-shop-surface px-4 text-sm font-semibold text-shop-ink hover:bg-shop-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-shop-accent disabled:opacity-60';
+const linkClass =
+    'min-h-11 cursor-pointer text-sm font-semibold text-shop-muted underline underline-offset-4 hover:text-shop-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-shop-accent disabled:opacity-60';
 const primaryClass =
-    'min-h-11 rounded-lg bg-shop-accent px-4 text-sm font-semibold text-white hover:bg-shop-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-shop-accent disabled:opacity-60';
+    'min-h-11 w-full rounded-lg bg-shop-accent px-4 text-sm font-semibold text-white hover:bg-shop-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-shop-accent disabled:opacity-60';
 
 function syncDialog() {
     const panel = dialog.value;
@@ -37,6 +45,7 @@ function syncDialog() {
         panel.showModal();
         panel.scrollTop = 0;
         deliveryForm.value?.querySelector<HTMLElement>('input')?.focus();
+        void loadReview();
     } else if (!open.value && panel.open) {
         panel.close();
     }
@@ -59,6 +68,7 @@ function reset() {
     reviewError.value = '';
     submitError.value = '';
     notice.value = '';
+    removed.value = 0;
     loading.value = false;
     step.value = 'delivery';
 }
@@ -88,7 +98,6 @@ async function loadReview() {
     reviewRequest = request;
     loading.value = true;
     reviewError.value = '';
-    review.value = null;
 
     try {
         const response = await fetch('/checkout', {
@@ -100,9 +109,13 @@ async function loadReview() {
             throw new Error('Checkout review was unavailable.');
         }
         const snapshot = (await response.json()) as CheckoutReview;
-        if (reviewRequest === request) review.value = snapshot;
+        if (reviewRequest !== request) return;
+        review.value = snapshot;
+        // Reloading prunes the cart, so only the first response reports what was removed.
+        removed.value += snapshot.unavailableCount;
     } catch {
         if (!request.signal.aborted) {
+            review.value = null;
             reviewError.value = 'We couldn’t load your order summary. Try again.';
         }
     } finally {
@@ -117,14 +130,27 @@ async function reviewOrder() {
     form.clearErrors();
     notice.value = '';
     submitError.value = '';
-    const invalidPhone = phoneError(form.customer_phone);
-    if (invalidPhone) {
-        form.setError('customer_phone', invalidPhone);
+    const errors = deliveryErrors(form.data());
+    if (Object.keys(errors).length) {
+        form.setError(errors);
         await moveTo('delivery', true);
         return;
     }
     await moveTo('review');
     await loadReview();
+}
+
+function typePhone(event: Event) {
+    const input = event.target as HTMLInputElement;
+    input.value = phoneDigits(input.value);
+    form.customer_phone = input.value;
+    form.clearErrors('customer_phone');
+}
+
+async function addNote() {
+    showNotes.value = true;
+    await nextTick();
+    notesField.value?.focus();
 }
 
 function placeOrder() {
@@ -178,7 +204,7 @@ function showSubmitError() {
     <dialog
         ref="dialog"
         :aria-labelledby="`${id}-heading`"
-        class="checkout-modal m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-xl overflow-y-auto overscroll-contain rounded-2xl border border-shop-line bg-shop-surface p-0 text-shop-ink backdrop:bg-shop-ink/60 sm:max-h-[calc(100dvh-3rem)]"
+        class="checkout-modal m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-3xl overflow-y-auto overscroll-contain rounded-2xl border border-shop-line bg-shop-surface p-0 text-shop-ink backdrop:bg-shop-ink/60 sm:max-h-[calc(100dvh-3rem)]"
         @close="onClose"
         @cancel="form.processing && $event.preventDefault()"
     >
@@ -186,187 +212,224 @@ function showSubmitError() {
             class="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-shop-line bg-shop-surface px-4 py-3 sm:px-6"
         >
             <h2 :id="`${id}-heading`" class="text-xl font-semibold tracking-tight">Checkout</h2>
-            <button type="button" :class="secondaryClass" :disabled="form.processing" @click="dialog?.close()">
-                Close
+            <button
+                type="button"
+                aria-label="Close"
+                class="grid size-11 cursor-pointer place-items-center rounded-lg text-lg text-shop-muted hover:bg-shop-tint hover:text-shop-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-shop-accent disabled:opacity-60"
+                :disabled="form.processing"
+                @click="dialog?.close()"
+            >
+                ✕
             </button>
         </div>
 
-        <div class="grid gap-4 p-4 sm:p-6">
-            <ol aria-label="Checkout steps" class="flex flex-wrap gap-x-4 gap-y-1 text-sm text-shop-muted">
-                <li
-                    :aria-current="step === 'delivery' ? 'step' : undefined"
-                    class="aria-[current=step]:font-semibold aria-[current=step]:text-shop-accent"
-                >
-                    1. Delivery details
-                </li>
-                <li
-                    :aria-current="step === 'review' ? 'step' : undefined"
-                    class="aria-[current=step]:font-semibold aria-[current=step]:text-shop-accent"
-                >
-                    2. Review order
-                </li>
-            </ol>
+        <ol aria-label="Checkout steps" class="grid grid-cols-2 gap-1.5 px-4 pt-3 text-xs font-semibold sm:px-6">
+            <li
+                v-for="(label, index) in ['Delivery', 'Review']"
+                :key="label"
+                :aria-current="(step === 'delivery') === (index === 0) ? 'step' : undefined"
+                class="border-t-3 border-shop-line pt-1.5 text-shop-muted aria-[current=step]:border-shop-accent aria-[current=step]:text-shop-accent"
+            >
+                {{ index + 1 }}. {{ label }}
+            </li>
+        </ol>
 
-            <form v-if="step === 'delivery'" ref="deliveryForm" class="grid gap-3" @submit.prevent="reviewOrder">
-                <h3 ref="stepHeading" tabindex="-1" class="text-lg font-semibold tracking-tight">Delivery details</h3>
-                <div class="grid gap-1">
-                    <label :for="`${id}-customer-name`" class="text-sm font-semibold">Full name</label>
-                    <input
-                        :id="`${id}-customer-name`"
-                        v-model="form.customer_name"
-                        name="customer_name"
-                        autocomplete="name"
-                        maxlength="120"
-                        required
-                        :class="inputClass"
-                        :aria-invalid="Boolean(form.errors.customer_name)"
-                        :aria-describedby="form.errors.customer_name ? `${id}-customer-name-error` : undefined"
-                    />
-                    <p
-                        v-if="form.errors.customer_name"
-                        :id="`${id}-customer-name-error`"
-                        class="text-sm text-shop-error"
+        <div class="grid md:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] md:grid-rows-[auto_1fr] md:pt-3">
+            <aside
+                aria-label="Your order"
+                class="mt-3 border-y border-shop-line bg-shop-canvas px-4 sm:px-6 md:col-start-2 md:row-start-1 md:mt-0 md:border-y-0 md:border-l md:pt-4"
+            >
+                <details v-if="review?.items.length" class="md:hidden">
+                    <summary
+                        class="flex min-h-11 cursor-pointer items-center justify-between gap-3 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-shop-accent"
                     >
-                        {{ form.errors.customer_name }}
-                    </p>
+                        <span>Your order ({{ itemCount }}) <span aria-hidden="true">▾</span></span>
+                        <span class="tabular-nums">{{ formatMoney(review.totalCents, review.currency) }}</span>
+                    </summary>
+                    <CheckoutItems :items="review.items" :currency="review.currency" />
+                </details>
+                <div v-if="review?.items.length" class="hidden md:block">
+                    <h3 class="font-semibold">Your order</h3>
+                    <CheckoutItems :items="review.items" :currency="review.currency" />
                 </div>
-                <div class="grid gap-1">
-                    <label :for="`${id}-customer-phone`" class="text-sm font-semibold">Phone number</label>
-                    <input
-                        :id="`${id}-customer-phone`"
-                        v-model="form.customer_phone"
-                        name="customer_phone"
-                        type="tel"
-                        autocomplete="tel-national"
-                        inputmode="numeric"
-                        maxlength="9"
-                        required
-                        :class="inputClass"
-                        :aria-invalid="Boolean(form.errors.customer_phone)"
-                        :aria-describedby="`${id}-customer-phone-${form.errors.customer_phone ? 'error' : 'hint'}`"
-                    />
-                    <p
-                        v-if="form.errors.customer_phone"
-                        :id="`${id}-customer-phone-error`"
-                        class="text-sm text-shop-error"
-                    >
-                        {{ form.errors.customer_phone }}
-                    </p>
-                    <p v-else :id="`${id}-customer-phone-hint`" class="text-sm text-shop-muted">{{ phoneHint }}</p>
-                </div>
-                <div class="grid gap-1">
-                    <label :for="`${id}-delivery-address`" class="text-sm font-semibold">Delivery address</label>
-                    <textarea
-                        :id="`${id}-delivery-address`"
-                        v-model="form.delivery_address"
-                        name="delivery_address"
-                        autocomplete="street-address"
-                        rows="2"
-                        maxlength="320"
-                        required
-                        :class="inputClass"
-                        :aria-invalid="Boolean(form.errors.delivery_address)"
-                        :aria-describedby="form.errors.delivery_address ? `${id}-delivery-address-error` : undefined"
-                    ></textarea>
-                    <p
-                        v-if="form.errors.delivery_address"
-                        :id="`${id}-delivery-address-error`"
-                        class="text-sm text-shop-error"
-                    >
-                        {{ form.errors.delivery_address }}
-                    </p>
-                </div>
-                <div class="grid gap-1">
-                    <label :for="`${id}-notes`" class="text-sm font-semibold">
-                        Delivery notes <span class="font-normal text-shop-muted">(optional)</span>
-                    </label>
-                    <textarea
-                        :id="`${id}-notes`"
-                        v-model="form.notes"
-                        name="notes"
-                        rows="2"
-                        maxlength="500"
-                        :class="inputClass"
-                        :aria-invalid="Boolean(form.errors.notes)"
-                        :aria-describedby="form.errors.notes ? `${id}-notes-error` : undefined"
-                    ></textarea>
-                    <p v-if="form.errors.notes" :id="`${id}-notes-error`" class="text-sm text-shop-error">
-                        {{ form.errors.notes }}
-                    </p>
-                </div>
-                <div class="mt-1 flex flex-wrap justify-between gap-2">
-                    <button type="button" :class="secondaryClass" @click="backToCart">Back to cart</button>
-                    <button type="submit" :class="primaryClass">Review order</button>
-                </div>
-            </form>
+                <p v-else-if="emptyCart" role="status" class="py-3 text-sm text-shop-muted">
+                    Your cart has no available items.
+                </p>
+                <p v-else-if="loading" role="status" class="py-3 text-sm text-shop-muted">Loading your order…</p>
+                <p v-if="removed > 0" role="status" class="mb-3 rounded-lg bg-shop-tint px-3 py-2 text-sm">
+                    {{ removed === 1 ? 'An unavailable item was removed.' : 'Unavailable items were removed.' }}
+                </p>
+            </aside>
 
-            <template v-else>
-                <h3 ref="stepHeading" tabindex="-1" class="text-lg font-semibold tracking-tight">Review order</h3>
-                <p v-if="notice" role="status" class="rounded-lg bg-shop-tint px-3 py-2 text-sm">{{ notice }}</p>
-                <p v-if="loading" role="status" class="text-sm text-shop-muted">Loading your order summary…</p>
-                <div v-else-if="reviewError" class="grid justify-items-start gap-2">
+            <div class="grid content-start gap-3 p-4 sm:px-6 md:col-start-1 md:row-span-2 md:row-start-1 md:pt-1">
+                <form
+                    v-if="step === 'delivery'"
+                    :id="`${id}-delivery`"
+                    ref="deliveryForm"
+                    class="grid gap-3"
+                    novalidate
+                    @submit.prevent="reviewOrder"
+                >
+                    <h3 ref="stepHeading" tabindex="-1" class="sr-only">Delivery details</h3>
+                    <div class="grid gap-1">
+                        <label :for="`${id}-customer-name`" class="text-sm font-semibold">Full name</label>
+                        <input
+                            :id="`${id}-customer-name`"
+                            v-model="form.customer_name"
+                            name="customer_name"
+                            @input="form.clearErrors('customer_name')"
+                            autocomplete="name"
+                            maxlength="120"
+                            required
+                            :class="inputClass"
+                            :aria-invalid="Boolean(form.errors.customer_name)"
+                            :aria-describedby="form.errors.customer_name ? `${id}-customer-name-error` : undefined"
+                        />
+                        <p
+                            v-if="form.errors.customer_name"
+                            :id="`${id}-customer-name-error`"
+                            class="text-sm text-shop-error"
+                        >
+                            {{ form.errors.customer_name }}
+                        </p>
+                    </div>
+                    <div class="grid gap-1">
+                        <label :for="`${id}-customer-phone`" class="text-sm font-semibold">Phone number</label>
+                        <input
+                            :id="`${id}-customer-phone`"
+                            :value="form.customer_phone"
+                            name="customer_phone"
+                            type="tel"
+                            autocomplete="tel-national"
+                            inputmode="numeric"
+                            @input="typePhone"
+                            required
+                            :class="inputClass"
+                            :aria-invalid="Boolean(form.errors.customer_phone)"
+                            :aria-describedby="form.errors.customer_phone ? `${id}-customer-phone-error` : undefined"
+                        />
+                        <p
+                            v-if="form.errors.customer_phone"
+                            :id="`${id}-customer-phone-error`"
+                            class="text-sm text-shop-error"
+                        >
+                            {{ form.errors.customer_phone }}
+                        </p>
+                    </div>
+                    <div class="grid gap-1">
+                        <label :for="`${id}-delivery-address`" class="text-sm font-semibold">Delivery address</label>
+                        <textarea
+                            :id="`${id}-delivery-address`"
+                            v-model="form.delivery_address"
+                            name="delivery_address"
+                            @input="form.clearErrors('delivery_address')"
+                            autocomplete="street-address"
+                            rows="2"
+                            maxlength="320"
+                            required
+                            :class="inputClass"
+                            :aria-invalid="Boolean(form.errors.delivery_address)"
+                            :aria-describedby="
+                                form.errors.delivery_address ? `${id}-delivery-address-error` : undefined
+                            "
+                        ></textarea>
+                        <p
+                            v-if="form.errors.delivery_address"
+                            :id="`${id}-delivery-address-error`"
+                            class="text-sm text-shop-error"
+                        >
+                            {{ form.errors.delivery_address }}
+                        </p>
+                    </div>
+                    <div v-if="showNotes || form.errors.notes" class="grid gap-1">
+                        <label :for="`${id}-notes`" class="text-sm font-semibold">
+                            Delivery notes <span class="font-normal text-shop-muted">(optional)</span>
+                        </label>
+                        <textarea
+                            :id="`${id}-notes`"
+                            ref="notesField"
+                            v-model="form.notes"
+                            name="notes"
+                            rows="2"
+                            maxlength="500"
+                            :class="inputClass"
+                            :aria-invalid="Boolean(form.errors.notes)"
+                            :aria-describedby="form.errors.notes ? `${id}-notes-error` : undefined"
+                        ></textarea>
+                        <p v-if="form.errors.notes" :id="`${id}-notes-error`" class="text-sm text-shop-error">
+                            {{ form.errors.notes }}
+                        </p>
+                    </div>
+                    <button
+                        v-else
+                        type="button"
+                        class="min-h-11 cursor-pointer justify-self-start text-sm font-semibold text-shop-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-shop-accent"
+                        @click="addNote"
+                    >
+                        + Add delivery note
+                    </button>
+                </form>
+
+                <template v-else>
+                    <h3 ref="stepHeading" tabindex="-1" class="sr-only">Review order</h3>
+                    <p v-if="notice" role="status" class="rounded-lg bg-shop-tint px-3 py-2 text-sm">{{ notice }}</p>
+                    <section
+                        class="grid gap-1 rounded-lg border border-shop-line p-3 text-sm"
+                        :aria-labelledby="`${id}-delivery-review`"
+                    >
+                        <h4 :id="`${id}-delivery-review`" class="font-semibold">Delivery details</h4>
+                        <p class="wrap-break-word">{{ form.customer_name }} · {{ form.customer_phone }}</p>
+                        <p class="wrap-break-word whitespace-pre-line">{{ form.delivery_address }}</p>
+                        <p v-if="form.notes.trim()" class="wrap-break-word whitespace-pre-line text-shop-muted">
+                            {{ form.notes }}
+                        </p>
+                    </section>
+                </template>
+            </div>
+
+            <div
+                class="grid content-end gap-2 px-4 pb-4 text-center sm:px-6 md:col-start-2 md:row-start-2 md:border-l md:border-shop-line md:bg-shop-canvas md:pb-5"
+            >
+                <div
+                    v-if="review?.items.length"
+                    class="hidden justify-between border-t border-shop-line pt-3 text-lg font-semibold md:flex"
+                >
+                    <span>Total</span>
+                    <span class="tabular-nums">{{ formatMoney(review.totalCents, review.currency) }}</span>
+                </div>
+                <div v-if="reviewError" class="grid justify-items-center gap-2">
                     <p role="alert" class="text-sm text-shop-error">{{ reviewError }}</p>
                     <button type="button" :class="secondaryClass" @click="loadReview">Try again</button>
                 </div>
-                <template v-else-if="review">
-                    <p
-                        v-if="review.unavailableCount > 0"
-                        role="status"
-                        class="rounded-lg bg-shop-tint px-3 py-2 text-sm"
-                    >
-                        {{
-                            review.unavailableCount === 1
-                                ? 'An unavailable item was removed.'
-                                : 'Unavailable items were removed.'
-                        }}
-                    </p>
-                    <template v-if="review.items.length && review.checkoutKey">
-                        <OrderSummary
-                            :items="review.items"
-                            :total-cents="review.totalCents"
-                            :currency="review.currency"
-                        />
-                        <section
-                            class="grid gap-1 rounded-lg border border-shop-line p-3 text-sm"
-                            :aria-labelledby="`${id}-delivery-review`"
-                        >
-                            <h4 :id="`${id}-delivery-review`" class="font-semibold">Delivery details</h4>
-                            <p class="wrap-break-word">{{ form.customer_name }} · {{ form.customer_phone }}</p>
-                            <p class="wrap-break-word whitespace-pre-line">{{ form.delivery_address }}</p>
-                            <p v-if="form.notes.trim()" class="wrap-break-word whitespace-pre-line text-shop-muted">
-                                {{ form.notes }}
-                            </p>
-                        </section>
-                        <p class="text-sm text-shop-muted">
-                            No payment is collected here. The store will confirm your order.
-                        </p>
-                    </template>
-                    <p v-else role="status" class="text-sm text-shop-muted">Your cart has no available items.</p>
-                </template>
                 <p v-if="submitError" role="alert" class="text-sm text-shop-error">{{ submitError }}</p>
-                <div class="flex flex-wrap justify-between gap-2">
-                    <button
-                        type="button"
-                        :class="secondaryClass"
-                        :disabled="form.processing"
-                        @click="moveTo('delivery')"
-                    >
-                        Edit delivery details
+                <template v-if="!emptyCart">
+                    <button v-if="step === 'delivery'" type="submit" :form="`${id}-delivery`" :class="primaryClass">
+                        Review order
                     </button>
                     <button
-                        v-if="review?.items.length && review.checkoutKey"
+                        v-else
                         type="button"
                         :class="primaryClass"
-                        :disabled="form.processing || loading"
+                        :disabled="form.processing || loading || !review?.checkoutKey"
                         @click="placeOrder"
                     >
                         {{ form.processing ? 'Placing order…' : 'Place order' }}
                     </button>
-                    <button v-else-if="review && !loading" type="button" :class="secondaryClass" @click="backToCart">
-                        Back to cart
-                    </button>
-                </div>
-            </template>
+                    <p class="text-xs text-shop-muted">No payment now. The store confirms your order.</p>
+                </template>
+                <button
+                    v-if="step === 'review'"
+                    type="button"
+                    :class="linkClass"
+                    :disabled="form.processing"
+                    @click="moveTo('delivery')"
+                >
+                    Edit delivery details
+                </button>
+                <button type="button" :class="linkClass" :disabled="form.processing" @click="backToCart">
+                    Back to cart
+                </button>
+            </div>
         </div>
     </dialog>
 </template>

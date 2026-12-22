@@ -185,21 +185,20 @@ async fn collection_views(
                 .as_deref()
                 .filter(|_| include_inactive)
                 .map(|key| collection_images::preview_url(row.id, key));
-            let background_images = if let Some(url) = &highlight_image_url {
-                vec![url.clone()]
-            } else if row.highlight_image_path.is_some() {
-                let cover = format!("/collections/{}/image", row.slug);
-                std::iter::once(cover).chain(row.product_images).collect()
-            } else {
-                row.product_images
+            // Cards rotate product photos only; the highlight art belongs to the home banner.
+            let background_images = match &highlight_image_url {
+                Some(url) => vec![url.clone()],
+                None => row.product_images,
             };
+            let cover = (!include_inactive && row.highlight_image_path.is_some())
+                .then(|| format!("/collections/{}/image", row.slug));
             Collection {
                 id: row.id,
                 name: row.name,
                 slug: row.slug,
                 description: row.description,
                 is_active: row.is_active,
-                image_path: background_images.first().cloned(),
+                image_path: cover.or_else(|| background_images.first().cloned()),
                 background_images,
                 highlight_image_url,
                 product_count: include_inactive.then_some(row.product_count),

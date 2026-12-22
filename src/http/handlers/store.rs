@@ -8,7 +8,7 @@ use serde::Serialize;
 use crate::checkout::{self, Capture, CartLine, Customer, Offer, Review};
 
 pub const CHECKOUT_SESSION_KEY: &str = "store.checkout_session_id";
-const CART_KEY: &str = "store.cart";
+pub(crate) const CART_KEY: &str = "store.cart";
 const REVIEW_KEY: &str = "store.checkout_review";
 const CART_OVERLAY_URL: &str = "/?cart=1";
 const CHECKOUT_OVERLAY_URL: &str = "/?checkout=1";
@@ -39,13 +39,24 @@ pub struct UpdateItem {
     quantity: i32,
 }
 
+struct PersonName;
+
+impl ValidationRule for PersonName {
+    async fn validate(&self, field: &Field<'_>) -> Result<(), RuleError> {
+        match field.value.and_then(|value| value.as_str()) {
+            Some(name) if name.chars().filter(|c| c.is_alphabetic()).count() >= 2 => Ok(()),
+            _ => Err(field.reject("Enter your name.")),
+        }
+    }
+}
+
 struct PhoneNumber;
 
 impl ValidationRule for PhoneNumber {
     async fn validate(&self, field: &Field<'_>) -> Result<(), RuleError> {
         match field.value.and_then(|value| value.as_str()) {
             Some(phone) if is_real_phone_number(phone) => Ok(()),
-            _ => Err(field.reject("Enter a real phone number, such as 8812 3456.")),
+            _ => Err(field.reject("Enter a valid 8-digit phone number.")),
         }
     }
 }
@@ -66,11 +77,11 @@ fn is_real_phone_number(phone: &str) -> bool {
 pub struct PlaceOrder {
     #[validate(required, min_length(32), max_length(64))]
     checkout_key: String,
-    #[validate(required, max_length(120))]
+    #[validate(required, max_length(120), PersonName)]
     customer_name: String,
     #[validate(required, max_length(40), PhoneNumber)]
     customer_phone: String,
-    #[validate(required, max_length(320))]
+    #[validate(required, min_length(10), max_length(320))]
     delivery_address: String,
     #[serde(default)]
     #[validate(max_length(500))]
@@ -209,15 +220,8 @@ pub async fn place_order(session: Session, input: ValidRequest<PlaceOrder>) -> l
     }
 }
 
-pub async fn confirmation(
-    session: Session,
-    store: Section<Store>,
-    Params(reference): Params<String>,
-) -> laravel::Result<Response> {
-    let Some(session_id) = session.get::<String>(CHECKOUT_SESSION_KEY) else {
-        return Err(laravel::abort(404));
-    };
-    let Some(order) = checkout::private_order(&reference, &session_id).await? else {
+pub async fn confirmation(store: Section<Store>, Params(reference): Params<String>) -> laravel::Result<Response> {
+    let Some(order) = checkout::shared_order(&reference).await? else {
         return Err(laravel::abort(404));
     };
     let items = checkout::snapshots(order.id).await?;
@@ -238,6 +242,8 @@ pub async fn confirmation(
     )
     .encrypt_history(true)
     .with_header("cache-control", "private, no-store")
+    .with_header("referrer-policy", "no-referrer")
+    .with_header("x-robots-tag", "noindex, nofollow")
     .into_response())
 }
 

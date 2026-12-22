@@ -63,31 +63,35 @@ async fn the_checkout_session_can_download_the_png(app: Application) {
 }
 
 #[laravel::test]
-async fn public_verification_exposes_only_the_validity_and_reference(app: Application) {
+async fn a_valid_receipt_code_opens_the_order_page(app: Application) {
     app.seed(issued_orders).await;
 
     let verified = app.get(format!("/receipts/verify?token={TOKEN}")).await;
     verified
+        .assert_redirect_to("/orders/TV-CONFIRMED/confirmation")
+        .assert_header_contains("cache-control", "no-store")
+        .assert_header("referrer-policy", "no-referrer");
+}
+
+#[laravel::test]
+async fn the_order_link_opens_without_the_checkout_session(app: Application) {
+    app.seed(issued_orders).await;
+
+    app.get("/orders/TV-CONFIRMED/confirmation")
+        .await
         .assert_ok()
         .assert_header_contains("cache-control", "no-store")
-        .assert_see("TV-CONFIRMED")
+        .assert_header("referrer-policy", "no-referrer")
+        .assert_header("x-robots-tag", "noindex, nofollow")
         .assert_dont_see("Private Customer")
         .assert_dont_see("Private Address")
         .assert_dont_see("5551234567")
-        .assert_dont_see(TOKEN);
-
-    app.get("/orders/TV-CONFIRMED/receipt.png")
-        .with_cookies_from(&verified)
-        .await
-        .assert_not_found();
-    app.get("/orders/TV-CONFIRMED/confirmation")
-        .with_cookies_from(&verified)
-        .await
-        .assert_not_found();
-    app.get("/orders/TV-CONFIRMED/receipt.png")
-        .with_session(json!({ "store": { "checkout_session_id": "another-checkout-session" } }))
-        .await
-        .assert_not_found();
+        .assert_inertia()
+        .equals("order.phone_hint", "5551")
+        .equals("items.0.image_url", serde_json::Value::Null);
+    app.get("/orders/TV-CONFIRMED/receipt.png").await.assert_ok();
+    app.get("/orders/TV-PENDING/receipt.png").await.assert_not_found();
+    app.get("/orders/TV-UNKNOWN/confirmation").await.assert_not_found();
 }
 
 #[laravel::test]

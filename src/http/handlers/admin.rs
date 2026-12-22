@@ -282,7 +282,7 @@ async fn order_counts(search: &str) -> laravel::Result<OrderCounts> {
             count(*) FILTER (WHERE status = 'completed') AS completed,
             count(*) FILTER (WHERE status = 'cancelled') AS cancelled
          FROM orders
-         WHERE position(lower({search}) in lower(order_number)) > 0
+         WHERE position(replace(lower({search}), '-', '') in replace(lower(order_number), '-', '')) > 0
             OR position(lower({search}) in lower(customer_name)) > 0"
     )
     .select_one_as::<OrderCounts>()
@@ -296,7 +296,7 @@ async fn orders_page(status: &str, search: &str, offset: i64) -> laravel::Result
         "SELECT id, order_number, customer_name, status, currency, total_cents, created_at::text AS created_at
          FROM orders
          WHERE ({status} = '' OR status = {status})
-            AND (position(lower({search}) in lower(order_number)) > 0
+            AND (position(replace(lower({search}), '-', '') in replace(lower(order_number), '-', '')) > 0
                 OR position(lower({search}) in lower(customer_name)) > 0)
          ORDER BY orders.created_at DESC, id DESC LIMIT {ORDERS_PER_PAGE} OFFSET {offset}"
     )

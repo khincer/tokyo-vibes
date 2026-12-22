@@ -4,6 +4,7 @@ export interface OrderLine {
     unit_price_cents: number;
     quantity: number;
     line_total_cents: number;
+    image_url?: string | null;
 }
 
 export interface ConfirmationProps {
@@ -12,6 +13,8 @@ export interface ConfirmationProps {
         total_cents: number;
         status: 'pending' | 'confirmed' | 'dispatched' | 'completed' | 'cancelled';
         currency: string;
+        placed_on: string;
+        phone_hint: string;
     };
     items: OrderLine[];
     whatsAppUrl: string | null;

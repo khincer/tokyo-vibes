@@ -1,9 +1,8 @@
+use laravel::db;
 use laravel::http::Download;
 use laravel::prelude::*;
-use laravel::{auth::Auth, db};
 
-use crate::http::handlers::store::CHECKOUT_SESSION_KEY;
-use crate::models::User;
+use crate::http::handlers::store::confirmation_url;
 
 #[path = "../../store/receipt_image.rs"]
 mod receipt_image;
@@ -36,23 +35,18 @@ pub async fn verify(Query(query): Query<VerifyQuery>) -> laravel::Result<Respons
     .await?;
 
     Ok(match reference {
-        Some(reference) => format!("Valid receipt\nOrder reference: {reference}\n").with_headers(PRIVACY_HEADERS),
+        Some(reference) => Redirect::to(confirmation_url(&reference))
+            .with_headers(PRIVACY_HEADERS)
+            .into_response(),
         None => invalid(),
     })
 }
 
-pub async fn download(
-    Params(reference): Params<String>,
-    session: Session,
-    auth: Auth<User>,
-) -> laravel::Result<Response> {
-    let checkout_session_id = session.get::<String>(CHECKOUT_SESSION_KEY);
-    let is_admin = auth.user().await?.is_some_and(|user| user.is_admin);
+pub async fn download(Params(reference): Params<String>) -> laravel::Result<Response> {
     let order = db::query!(
         "SELECT id, currency, total_cents, verification_token,
                 TO_CHAR(confirmed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS confirmed_date
          FROM orders WHERE order_number = {reference}
-         AND ({is_admin} OR checkout_session_id = {checkout_session_id})
          AND status IN ('confirmed', 'dispatched', 'completed')"
     )
     .select_one_as::<IssuedOrder>()

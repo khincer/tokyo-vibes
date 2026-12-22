@@ -28,6 +28,8 @@ pub(crate) struct Offer {
     pub unit_price_cents: i64,
     pub quantity: i32,
     pub line_total_cents: i64,
+    #[serde(default)]
+    pub image_url: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -42,6 +44,8 @@ struct Product {
     name: String,
     price_cents: i64,
     requires_variant: bool,
+    slug: String,
+    has_image: bool,
 }
 
 #[derive(db::FromRow, Serialize)]
@@ -51,6 +55,8 @@ pub(crate) struct Order {
     pub status: String,
     pub currency: String,
     pub(crate) id: i64,
+    pub placed_on: String,
+    pub phone_hint: String,
 }
 
 #[derive(db::FromRow, Serialize)]
@@ -60,6 +66,7 @@ pub(crate) struct Snapshot {
     pub unit_price_cents: i64,
     pub quantity: i32,
     pub line_total_cents: i64,
+    pub image_url: Option<String>,
 }
 
 pub(crate) struct Customer<'a> {
@@ -96,7 +103,7 @@ pub(crate) async fn offer(line: &CartLine) -> laravel::Result<Option<Offer>> {
         quantity,
     } = *line;
     let product = db::query!(
-        "SELECT name, price_cents, requires_variant FROM products WHERE id = {product_id} AND currency = 'NIO' AND is_active FOR SHARE"
+        "SELECT name, price_cents, requires_variant, slug, image_path IS NOT NULL AS has_image FROM products WHERE id = {product_id} AND currency = 'NIO' AND is_active FOR SHARE"
     )
     .select_one_as::<Product>()
     .await?;
@@ -125,6 +132,7 @@ pub(crate) async fn offer(line: &CartLine) -> laravel::Result<Option<Offer>> {
         unit_price_cents: product.price_cents,
         quantity,
         line_total_cents: product.price_cents * i64::from(quantity),
+        image_url: product.has_image.then(|| format!("/products/{}/image", product.slug)),
     }))
 }
 
@@ -211,10 +219,13 @@ pub(crate) async fn capture(
     .await
 }
 
-pub(crate) async fn private_order(reference: &str, session: &str) -> laravel::Result<Option<Order>> {
+/// The reference is an unguessable capability: whoever holds the link may see the order.
+pub(crate) async fn shared_order(reference: &str) -> laravel::Result<Option<Order>> {
     db::query!(
-        "SELECT id, order_number, total_cents, status, currency FROM orders
-         WHERE order_number = {reference} AND checkout_session_id = {session}"
+        "SELECT id, order_number, total_cents, status, currency,
+            TO_CHAR(created_at AT TIME ZONE 'America/Managua', 'DD Mon YYYY') AS placed_on,
+            LEFT(customer_phone, 4) AS phone_hint
+         FROM orders WHERE order_number = {reference}"
     )
     .select_one_as::<Order>()
     .await
@@ -222,8 +233,12 @@ pub(crate) async fn private_order(reference: &str, session: &str) -> laravel::Re
 
 pub(crate) async fn snapshots(id: i64) -> laravel::Result<Vec<Snapshot>> {
     db::query!(
-        "SELECT product_name_snapshot AS product_name, variant_name_snapshot AS variant_name,
-            unit_price_cents, quantity, line_total_cents FROM order_items WHERE order_id = {id} ORDER BY id"
+        "SELECT item.product_name_snapshot AS product_name, item.variant_name_snapshot AS variant_name,
+            item.unit_price_cents, item.quantity, item.line_total_cents,
+            CASE WHEN product.is_active AND product.image_path IS NOT NULL
+                THEN '/products/' || product.slug || '/image' END AS image_url
+         FROM order_items item LEFT JOIN products product ON product.id = item.product_id
+         WHERE item.order_id = {id} ORDER BY item.id"
     )
     .select_as::<Snapshot>()
     .await

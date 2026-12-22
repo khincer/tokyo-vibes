@@ -21,6 +21,14 @@
 
     --animate-wipe: wipe 450ms ease-out both;
 
+    --animate-bump: bump 450ms ease-out;
+
+    @keyframes bump {
+        40% {
+            transform: scale(1.5);
+        }
+    }
+
     @keyframes wipe {
         from {
             clip-path: inset(0 100% 0 0);

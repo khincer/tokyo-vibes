@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { shortReference } from '../../lib/short-reference';
 import { Head, Link, useForm } from '@inertiajs/vue3';
 import { computed } from 'vue';
 import { formatMoney } from '../../lib/format-money';
@@ -40,11 +41,13 @@ function updateStatus(status: Exclude<OrderStatus, 'pending'>) {
 </script>
 
 <template>
-    <Head :title="'Order ' + order.order_number" />
+    <Head :title="'Order ' + shortReference(order.order_number)" />
     <AdminShell current="order">
         <Link href="/admin/orders" :class="[textLink, 'mb-2']">Back to orders</Link>
         <div class="mb-5 flex flex-wrap items-center gap-x-3 gap-y-2">
-            <h1 class="text-3xl font-semibold tracking-tight break-all sm:text-4xl">Order {{ order.order_number }}</h1>
+            <h1 class="text-3xl font-semibold tracking-tight break-all sm:text-4xl">
+                Order {{ shortReference(order.order_number) }}
+            </h1>
             <AdminOrderStatus :status="order.status" />
         </div>
         <div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">

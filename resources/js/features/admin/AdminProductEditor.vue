@@ -165,7 +165,10 @@ function toggleVisibility() {
             <AdminFieldError :id="id + '-description-error'" :message="form.errors.description" />
         </div>
         <div class="flex flex-wrap gap-x-5">
-            <label class="flex min-h-11 items-center gap-2 text-sm font-semibold">
+            <p v-if="form.category === 'shirt'" class="w-full text-sm text-shop-muted">
+                Shirts always require a size. S, M, L and XL are added automatically.
+            </p>
+            <label v-else class="flex min-h-11 items-center gap-2 text-sm font-semibold">
                 <input
                     v-model="form.requires_variant"
                     :class="checkboxClass"

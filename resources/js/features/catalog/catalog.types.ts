@@ -11,6 +11,7 @@ export interface CatalogProduct {
     price_cents: number;
     image_path: string | null;
     requires_variant: boolean;
+    category: string;
     variants: ProductVariant[];
 }
 

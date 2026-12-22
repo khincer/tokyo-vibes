@@ -160,7 +160,12 @@ async fn admins_update_and_deactivate_catalog_entries_without_deleting_them(app:
     let admin = User::factory().state(|user, _| user.is_admin(true)).create().await?;
     app.post("/admin/products")
         .acting_as(&admin)
-        .form([("name", "A shirt"), ("slug", "a-shirt"), ("price_cents", "1000")])
+        .form([
+            ("name", "A shirt"),
+            ("slug", "a-shirt"),
+            ("price_cents", "1000"),
+            ("category", "mug"),
+        ])
         .await
         .assert_redirect_to("/admin/products");
     let product: i64 = db::query!("SELECT id FROM products WHERE slug = 'a-shirt'")
@@ -577,9 +582,9 @@ async fn collection_highlights_can_be_uploaded_replaced_and_removed_with_product
         .assert_ok()
         .assert_inertia()
         .equals("collections.0.image_path", public_image)
-        .has_count("collections.0.background_images", 4)
-        .equals("collections.0.background_images.0", public_image)
-        .equals("collections.0.background_images.1", "/products/latest-tee/image");
+        .has_count("collections.0.background_images", 3)
+        .equals("collections.0.background_images.0", "/products/latest-tee/image")
+        .equals("collections.0.image_path", public_image);
     app.get(public_image)
         .await
         .assert_ok()
@@ -588,9 +593,9 @@ async fn collection_highlights_can_be_uploaded_replaced_and_removed_with_product
         .await
         .assert_inertia()
         .component("Collections/Index")
-        .has_count("collections.0.background_images", 4)
-        .equals("collections.0.background_images.0", public_image)
-        .equals("collections.0.background_images.1", "/products/latest-tee/image");
+        .has_count("collections.0.background_images", 3)
+        .equals("collections.0.background_images.0", "/products/latest-tee/image")
+        .equals("collections.0.image_path", public_image);
     app.get(&preview).acting_as(&member).await.assert_forbidden();
     app.post(&preview)
         .acting_as(&member)
@@ -811,5 +816,66 @@ async fn product_pages_suggest_the_collection_then_the_category(app: Application
         .has_count("suggestions", 1)
         .equals("suggestions.0.title", "Latest products")
         .has_count("suggestions.0.products", 3);
+    Ok(())
+}
+
+#[laravel::test]
+async fn shirts_always_require_a_size_and_other_products_do_not(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().state(|user, _| user.is_admin(true)).create().await?;
+    for (name, category) in [("Night tee", "shirt"), ("Night mug", "mug")] {
+        app.post("/admin/products")
+            .acting_as(&admin)
+            .form([("name", name), ("price_cents", "1000"), ("category", category)])
+            .await
+            .assert_redirect();
+    }
+    app.get("/products/night-tee")
+        .await
+        .assert_inertia()
+        .equals("product.requires_variant", true)
+        .has_count("product.variants", 4)
+        .equals("product.variants.0.name", "S")
+        .equals("product.variants.3.name", "XL");
+    app.get("/products/night-mug")
+        .await
+        .assert_inertia()
+        .equals("product.requires_variant", false)
+        .has_count("product.variants", 0);
+
+    let id = |slug: &'static str| async move {
+        db::query!("SELECT id FROM products WHERE slug = {slug}")
+            .scalar::<i64>()
+            .await
+    };
+    let tee = id("night-tee").await?.expect("shirt");
+    let mug = id("night-mug").await?.expect("mug");
+
+    app.patch(format!("/admin/products/{tee}"))
+        .acting_as(&admin)
+        .form([("requires_variant", "false")])
+        .await
+        .assert_redirect();
+    app.get("/products/night-tee")
+        .await
+        .assert_inertia()
+        .equals("product.requires_variant", true);
+
+    for (product, category) in [(mug, "shirt"), (tee, "mug")] {
+        app.patch(format!("/admin/products/{product}"))
+            .acting_as(&admin)
+            .form([("category", category)])
+            .await
+            .assert_redirect();
+    }
+    app.get("/products/night-mug")
+        .await
+        .assert_inertia()
+        .equals("product.requires_variant", true)
+        .has_count("product.variants", 4);
+    app.get("/products/night-tee")
+        .await
+        .assert_inertia()
+        .equals("product.requires_variant", false)
+        .has_count("product.variants", 0);
     Ok(())
 }

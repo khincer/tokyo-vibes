@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { shortReference } from '../../lib/short-reference';
 import { Link, router } from '@inertiajs/vue3';
 import { nextTick, ref } from 'vue';
 import { formatMoney } from '../../lib/format-money';
@@ -44,20 +45,24 @@ function advance(order: OrderSummary, column: (typeof columns)[number]) {
         {
             preserveScroll: true,
             onSuccess: async () => {
-                notice.value = 'Order ' + order.order_number + ' ' + column.done + '.';
+                notice.value = 'Order ' + shortReference(order.order_number) + ' ' + column.done + '.';
                 await nextTick();
                 document.getElementById('order-link-' + order.id)?.focus();
             },
             onHttpException: (response) => {
                 void fail(
                     response.status === 409
-                        ? 'Order ' + order.order_number + ' changed elsewhere, so the board was reloaded.'
-                        : 'Order ' + order.order_number + ' could not be updated. The board was reloaded.',
+                        ? 'Order ' +
+                              shortReference(order.order_number) +
+                              ' changed elsewhere, so the board was reloaded.'
+                        : 'Order ' +
+                              shortReference(order.order_number) +
+                              ' could not be updated. The board was reloaded.',
                 );
                 router.reload();
                 return false;
             },
-            onError: () => void fail('Order ' + order.order_number + ' could not be updated.'),
+            onError: () => void fail('Order ' + shortReference(order.order_number) + ' could not be updated.'),
             onNetworkError: () => {
                 void fail('Could not reach the shop. Check your connection and try again.');
                 return false;
@@ -109,7 +114,9 @@ async function fail(message: string) {
                                 formatMoney(order.total_cents, order.currency)
                             }}</span>
                         </span>
-                        <span class="block text-sm break-all text-shop-muted">{{ order.order_number }}</span>
+                        <span class="block text-sm break-all text-shop-muted">{{
+                            shortReference(order.order_number)
+                        }}</span>
                         <time :datetime="isoOrderDate(order.created_at)" class="block text-sm text-shop-muted">{{
                             formatOrderDate(order.created_at)
                         }}</time>
@@ -117,7 +124,7 @@ async function fail(message: string) {
                     <button
                         type="button"
                         :class="column.status === 'pending' ? primaryButton : secondaryButton"
-                        :aria-label="column.action + ': ' + order.order_number"
+                        :aria-label="column.action + ': ' + shortReference(order.order_number)"
                         :disabled="busy"
                         @click="advance(order, column)"
                     >
@@ -154,7 +161,9 @@ async function fail(message: string) {
                         :class="[cardLink, 'min-w-0 flex-1 basis-48 py-1']"
                     >
                         <span class="font-semibold wrap-anywhere">{{ order.customer_name }}</span>
-                        <span class="block text-sm break-all text-shop-muted">{{ order.order_number }}</span>
+                        <span class="block text-sm break-all text-shop-muted">{{
+                            shortReference(order.order_number)
+                        }}</span>
                     </Link>
                     <span class="ml-auto flex items-center gap-4">
                         <AdminOrderStatus :status="order.status" />
