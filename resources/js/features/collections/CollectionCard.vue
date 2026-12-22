@@ -1,36 +1,48 @@
 <script setup lang="ts">
 import { Link } from '@inertiajs/vue3';
-import { computed, reactive } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { catalogUrl } from '../catalog/catalog-url';
 import type { CollectionWithImages } from './collection.types';
 
 const props = defineProps<{ collection: CollectionWithImages; heading: 'h2' | 'h3' }>();
 const failedSources = reactive(new Set<string>());
-const images = computed(() => props.collection.background_images.slice(0, 3).filter((src) => !failedSources.has(src)));
+const images = computed(() => props.collection.background_images.filter((src) => !failedSources.has(src)));
+const frame = ref(0);
+const current = computed(() => frame.value % Math.max(1, images.value.length));
+const paused = ref(false);
+let timer: number | undefined;
+
+onMounted(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    timer = window.setInterval(() => {
+        if (!paused.value) frame.value += 1;
+    }, 1000);
+});
+onBeforeUnmount(() => window.clearInterval(timer));
 </script>
 
 <template>
     <Link
         :href="catalogUrl({ sort: 'recent', collection: collection.slug })"
         class="group relative isolate flex h-full min-h-32 items-end overflow-hidden rounded-xl border border-shop-line bg-shop-tint hover:border-shop-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-shop-accent"
+        @mouseenter="paused = true"
+        @mouseleave="paused = false"
+        @focus="paused = true"
+        @blur="paused = false"
     >
-        <div
-            v-if="images.length"
-            aria-hidden="true"
-            class="absolute inset-0 z-0 grid auto-cols-fr grid-flow-col gap-px"
-            :class="images.length === 3 ? 'grid-cols-[2fr_1fr_1fr]' : ''"
-        >
-            <div v-for="src in images" :key="src" class="relative min-w-0 overflow-hidden">
-                <img
-                    :src="src"
-                    alt=""
-                    loading="lazy"
-                    width="640"
-                    height="480"
-                    class="absolute inset-0 size-full object-cover"
-                    @error="failedSources.add(src)"
-                />
-            </div>
+        <div v-if="images.length" aria-hidden="true" class="absolute inset-0 z-0">
+            <img
+                v-for="(src, index) in images"
+                :key="src"
+                :src="src"
+                alt=""
+                loading="lazy"
+                width="640"
+                height="480"
+                class="absolute inset-0 size-full object-cover transition-opacity duration-300"
+                :class="index === current ? 'opacity-100' : 'opacity-0'"
+                @error="failedSources.add(src)"
+            />
         </div>
         <div
             class="relative z-10 flex w-full items-end justify-between gap-2 px-3 py-2"
@@ -57,7 +69,7 @@ const images = computed(() => props.collection.background_images.slice(0, 3).fil
                 fill="none"
                 stroke="currentColor"
                 stroke-width="1.5"
-                class="size-4 shrink-0"
+                class="size-4 shrink-0 transition-transform duration-180 motion-safe:group-hover:translate-x-1 motion-safe:group-focus-visible:translate-x-1"
             >
                 <path d="M4 10h11m-4-4 4 4-4 4" stroke-linecap="round" stroke-linejoin="round" />
             </svg>

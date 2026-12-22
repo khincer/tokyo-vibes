@@ -14,6 +14,12 @@ export interface CatalogProduct {
     variants: ProductVariant[];
 }
 
+export interface ProductSuggestions {
+    title: string;
+    href: string;
+    products: CatalogProduct[];
+}
+
 export interface CatalogCollection {
     id: number;
     name: string;

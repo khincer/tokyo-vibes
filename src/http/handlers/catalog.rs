@@ -156,16 +156,95 @@ pub(super) async fn stocked_categories() -> laravel::Result<Vec<String>> {
         .collect())
 }
 
+const SUGGESTION_LIMIT: usize = 5;
+
+#[derive(Serialize)]
+struct Suggestions {
+    title: String,
+    href: String,
+    products: Vec<ProductView>,
+}
+
+#[derive(db::FromRow)]
+struct CollectionName {
+    name: String,
+    slug: String,
+}
+
+/// The newest matches that are not already on the page.
+async fn unseen_products(filters: CatalogFilters, seen: &mut Vec<i64>) -> laravel::Result<Vec<ProductView>> {
+    let mut rows = product_query(false, &filters)
+        .limit((SUGGESTION_LIMIT + seen.len()) as u64)
+        .get::<Product>()
+        .await?;
+    rows.retain(|row| !seen.contains(&row.id));
+    rows.truncate(SUGGESTION_LIMIT);
+    seen.extend(rows.iter().map(|row| row.id));
+    product_views(rows, false).await
+}
+
+async fn suggestions(product: &Product) -> laravel::Result<Vec<Suggestions>> {
+    let recent = || CatalogFilters {
+        sort: Some("recent".into()),
+        ..CatalogFilters::default()
+    };
+    let mut seen = vec![product.id];
+    let mut rows = Vec::new();
+
+    let collection = db::query!(
+        "SELECT c.name, c.slug FROM collections c
+         JOIN collection_products cp ON cp.collection_id = c.id
+         WHERE cp.product_id = {product.id} AND c.is_active
+         ORDER BY c.id DESC LIMIT 1"
+    )
+    .select_as::<CollectionName>()
+    .await?
+    .into_iter()
+    .next();
+    if let Some(collection) = collection {
+        let filters = CatalogFilters {
+            collection: Some(collection.slug.clone()),
+            ..recent()
+        };
+        rows.push(Suggestions {
+            title: format!("More from {}", collection.name),
+            href: format!("/products?sort=recent&collection={}", collection.slug),
+            products: unseen_products(filters, &mut seen).await?,
+        });
+    }
+
+    let filters = CatalogFilters {
+        category: Some(product.category.clone()),
+        ..recent()
+    };
+    let mut same_category = Suggestions {
+        title: format!("More {}s", product.category),
+        href: format!("/products?sort=recent&category={}", product.category),
+        products: unseen_products(filters, &mut seen).await?,
+    };
+    if same_category.products.is_empty() {
+        same_category = Suggestions {
+            title: "Latest products".into(),
+            href: "/products?sort=recent".into(),
+            products: unseen_products(recent(), &mut seen).await?,
+        };
+    }
+    rows.push(same_category);
+    rows.retain(|row| !row.products.is_empty());
+    Ok(rows)
+}
+
 pub async fn show(Params(path): Params<ProductSlug>) -> laravel::Result<Page> {
     let product = product_query(false, &CatalogFilters::default())
         .filter(col("slug").eq(path.slug))
         .first::<Product>()
         .await?
         .or_abort(404)?;
+    let suggestions = suggestions(&product).await?;
     let product = product_views(vec![product], false).await?.pop().or_abort(404)?;
     Ok(inertia::render(
         "Catalog/Show",
-        props! { product, currency => crate::checkout::CURRENCY },
+        props! { product, suggestions, currency => crate::checkout::CURRENCY },
     ))
 }
 

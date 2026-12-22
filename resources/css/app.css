@@ -18,4 +18,16 @@
     --color-shop-accent-hover: #ad0a16;
     --color-shop-error: #922a36;
     --color-shop-error-bg: #fff2f3;
+
+    --animate-wipe: wipe 450ms ease-out both;
+
+    @keyframes wipe {
+        from {
+            clip-path: inset(0 100% 0 0);
+        }
+
+        to {
+            clip-path: inset(0);
+        }
+    }
 }

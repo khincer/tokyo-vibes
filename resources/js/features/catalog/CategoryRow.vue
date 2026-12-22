@@ -15,7 +15,7 @@ defineProps<{ stocked: string[] }>();
                 class="flex h-full min-h-16 items-center gap-3 rounded-xl border px-3 py-2"
                 :class="
                     stocked.includes(category.value)
-                        ? 'border-shop-line bg-shop-surface hover:border-shop-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-shop-accent'
+                        ? 'border-shop-line bg-shop-surface transition-colors duration-180 hover:border-shop-control focus-visible:border-shop-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-shop-accent'
                         : 'border-dashed border-shop-control text-shop-muted'
                 "
             >

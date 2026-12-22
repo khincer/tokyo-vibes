@@ -5,12 +5,19 @@ import StorefrontLayout from '../../layouts/StorefrontLayout.vue';
 import { formatMoney } from '../../lib/format-money';
 import { openStoreCart, overlayHeaders } from '../cart/cart-overlay';
 import { catalogReturnUrl } from './catalog-url';
-import type { CatalogProduct } from './catalog.types';
+import type { CatalogProduct, ProductSuggestions } from './catalog.types';
+import ProductGrid from './ProductGrid.vue';
 import ProductMedia from './ProductMedia.vue';
 
-const props = defineProps<{ product: CatalogProduct; currency: string; status?: string | null }>();
+const props = defineProps<{
+    product: CatalogProduct;
+    suggestions: ProductSuggestions[];
+    currency: string;
+    status?: string | null;
+}>();
 
 const backUrl = catalogReturnUrl(usePage().url);
+const browsing = backUrl.slice('/products'.length);
 const selectedOption = ref('');
 const form = useForm({
     product_id: props.product.id,
@@ -161,5 +168,32 @@ function addToCart() {
                 </div>
             </section>
         </div>
+
+        <section
+            v-for="(row, index) in suggestions"
+            :key="row.title"
+            :aria-labelledby="`suggestions-${index}`"
+            class="mt-8 min-w-0"
+        >
+            <div class="mb-1 flex flex-wrap items-center justify-between gap-x-3">
+                <h2 :id="`suggestions-${index}`" class="text-base font-semibold wrap-break-word sm:text-lg">
+                    {{ row.title }}
+                </h2>
+                <Link
+                    :href="row.href"
+                    :aria-label="`View all: ${row.title}`"
+                    class="inline-flex min-h-10 items-center rounded-md text-sm font-semibold underline underline-offset-4 hover:text-shop-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-shop-accent"
+                >
+                    View all
+                </Link>
+            </div>
+            <ProductGrid
+                :products="row.products"
+                :currency="currency"
+                :browsing="browsing"
+                compact
+                class="max-lg:[&>li:nth-child(n+5)]:hidden sm:max-md:[&>li:nth-child(n+4)]:hidden"
+            />
+        </section>
     </StorefrontLayout>
 </template>

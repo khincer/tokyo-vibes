@@ -577,8 +577,9 @@ async fn collection_highlights_can_be_uploaded_replaced_and_removed_with_product
         .assert_ok()
         .assert_inertia()
         .equals("collections.0.image_path", public_image)
-        .has_count("collections.0.background_images", 1)
-        .equals("collections.0.background_images.0", public_image);
+        .has_count("collections.0.background_images", 4)
+        .equals("collections.0.background_images.0", public_image)
+        .equals("collections.0.background_images.1", "/products/latest-tee/image");
     app.get(public_image)
         .await
         .assert_ok()
@@ -587,8 +588,9 @@ async fn collection_highlights_can_be_uploaded_replaced_and_removed_with_product
         .await
         .assert_inertia()
         .component("Collections/Index")
-        .has_count("collections.0.background_images", 1)
-        .equals("collections.0.background_images.0", public_image);
+        .has_count("collections.0.background_images", 4)
+        .equals("collections.0.background_images.0", public_image)
+        .equals("collections.0.background_images.1", "/products/latest-tee/image");
     app.get(&preview).acting_as(&member).await.assert_forbidden();
     app.post(&preview)
         .acting_as(&member)
@@ -769,5 +771,45 @@ async fn admins_store_only_known_categories(app: Application) -> laravel::Result
         .await
         .assert_inertia()
         .equals("products.0.category", "mug");
+    Ok(())
+}
+
+#[laravel::test]
+async fn product_pages_suggest_the_collection_then_the_category(app: Application) -> laravel::Result<()> {
+    let viewed = product("viewed-tee", true).await?;
+    let drop_mate = product("drop-tee", true).await?;
+    product("plain-tee", true).await?;
+    product("hidden-tee", false).await?;
+    let mug = product("lone-mug", true).await?;
+    db::query!("UPDATE products SET category = 'mug' WHERE id = {mug}")
+        .update()
+        .await?;
+    db::query!("INSERT INTO collections (name, slug) VALUES ('Drop', 'drop')")
+        .insert()
+        .await?;
+    db::query!(
+        "INSERT INTO collection_products (product_id, collection_id)
+         SELECT p.id, c.id FROM products p, collections c WHERE p.id IN ({viewed}, {drop_mate})"
+    )
+    .insert()
+    .await?;
+
+    app.get("/products/viewed-tee")
+        .await
+        .assert_inertia()
+        .has_count("suggestions", 2)
+        .equals("suggestions.0.title", "More from Drop")
+        .equals("suggestions.0.href", "/products?sort=recent&collection=drop")
+        .has_count("suggestions.0.products", 1)
+        .equals("suggestions.0.products.0.slug", "drop-tee")
+        .equals("suggestions.1.title", "More shirts")
+        .has_count("suggestions.1.products", 1)
+        .equals("suggestions.1.products.0.slug", "plain-tee");
+    app.get("/products/lone-mug")
+        .await
+        .assert_inertia()
+        .has_count("suggestions", 1)
+        .equals("suggestions.0.title", "Latest products")
+        .has_count("suggestions.0.products", 3);
     Ok(())
 }

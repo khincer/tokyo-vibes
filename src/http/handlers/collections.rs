@@ -162,7 +162,6 @@ async fn collection_views(
                 SELECT '/products/' || p.slug || '/image'
                 FROM collection_products cp JOIN products p ON p.id = cp.product_id
                 WHERE cp.collection_id = c.id AND p.is_active AND p.image_path IS NOT NULL
-                    AND c.highlight_image_path IS NULL
                 ORDER BY p.created_at DESC, p.id DESC
                 LIMIT {image_limit}
             )) AS product_images,
@@ -189,7 +188,8 @@ async fn collection_views(
             let background_images = if let Some(url) = &highlight_image_url {
                 vec![url.clone()]
             } else if row.highlight_image_path.is_some() {
-                vec![format!("/collections/{}/image", row.slug)]
+                let cover = format!("/collections/{}/image", row.slug);
+                std::iter::once(cover).chain(row.product_images).collect()
             } else {
                 row.product_images
             };

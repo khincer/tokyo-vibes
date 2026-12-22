@@ -9,12 +9,15 @@ const props = defineProps<{ slides: OfferSlide[] }>();
 const selected = ref(0);
 const position = computed(() => Math.min(selected.value, Math.max(0, props.slides.length - 1)));
 const slide = computed(() => props.slides[position.value]);
+// Collection artwork wipes in once, when the banner first appears; later slides swap in place.
+const entry = ref<'hidden' | 'wiping' | 'done'>(props.slides[0]?.href.startsWith('/products?') ? 'hidden' : 'done');
 const control =
     'inline-grid size-11 cursor-pointer place-items-center rounded-lg border border-shop-control bg-shop-surface hover:bg-shop-tint active:bg-shop-line focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-shop-accent';
 
 function step(direction: -1 | 1) {
     const count = props.slides.length;
     if (count < 2) return;
+    entry.value = 'done';
     selected.value = (position.value + direction + count) % count;
 }
 </script>
@@ -52,7 +55,17 @@ function step(direction: -1 | 1) {
                     {{ slide.href.startsWith('/products/') ? 'View product' : 'Shop collection' }}
                 </Link>
             </div>
-            <div v-if="slide.image_path" class="min-[30rem]:min-h-36 relative min-h-32 min-w-0">
+            <div
+                v-if="slide.image_path"
+                class="min-[30rem]:min-h-36 relative min-h-32 min-w-0"
+                :class="{
+                    'motion-safe:[clip-path:inset(0_100%_0_0)]': entry === 'hidden',
+                    'motion-safe:animate-wipe': entry === 'wiping',
+                }"
+                @load.capture="entry = entry === 'hidden' ? 'wiping' : entry"
+                @error.capture="entry = 'done'"
+                @animationend="entry = 'done'"
+            >
                 <ProductMedia
                     :src="slide.image_path"
                     alt=""

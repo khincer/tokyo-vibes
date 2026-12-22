@@ -28,7 +28,12 @@ defineProps<{
                 class="group block h-full overflow-hidden border border-shop-line bg-shop-surface hover:border-shop-control focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-shop-accent"
                 :class="compact ? 'rounded-xl' : 'rounded-2xl'"
             >
-                <ProductMedia :src="product.image_path" alt="" :eager="eager && index === 0" />
+                <ProductMedia
+                    :src="product.image_path"
+                    alt=""
+                    :eager="eager && index === 0"
+                    class="[&_img]:transition-transform [&_img]:duration-180 motion-safe:group-hover:[&_img]:scale-104"
+                />
                 <div
                     class="flex items-start justify-between"
                     :class="compact ? 'gap-2 px-2.5 py-2' : 'gap-3 p-4 sm:p-5'"
