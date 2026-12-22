@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { Head, Link, useForm } from '@inertiajs/vue3';
+import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
 import { ref } from 'vue';
 import StorefrontLayout from '../../layouts/StorefrontLayout.vue';
 import { formatMoney } from '../../lib/format-money';
 import { openStoreCart, overlayHeaders } from '../cart/cart-overlay';
+import { catalogReturnUrl } from './catalog-url';
 import type { CatalogProduct } from './catalog.types';
 import ProductMedia from './ProductMedia.vue';
 
 const props = defineProps<{ product: CatalogProduct; currency: string; status?: string | null }>();
 
+const backUrl = catalogReturnUrl(usePage().url);
 const selectedOption = ref('');
 const form = useForm({
     product_id: props.product.id,
@@ -38,7 +40,7 @@ function addToCart() {
     <Head :title="product.name" />
     <StorefrontLayout current="product">
         <Link
-            href="/products"
+            :href="backUrl"
             class="mb-4 inline-flex min-h-11 items-center gap-2 rounded-lg pr-2 text-sm font-semibold text-shop-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-shop-accent sm:mb-6"
         >
             <svg

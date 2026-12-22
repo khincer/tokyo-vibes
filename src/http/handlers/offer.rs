@@ -30,9 +30,10 @@ pub async fn index() -> laravel::Result<Page> {
     let mut collections = collections::for_homepage().await?;
     let slides = slides(&collections).await?;
     collections.truncate(collections::HOMEPAGE_COLLECTION_LIMIT);
+    let stocked_categories = catalog::stocked_categories().await?;
     Ok(inertia::render(
         "Offer/Index",
-        props! { slides, products, collections, currency => crate::checkout::CURRENCY },
+        props! { slides, products, collections, stockedCategories => stocked_categories, currency => crate::checkout::CURRENCY },
     ))
 }
 

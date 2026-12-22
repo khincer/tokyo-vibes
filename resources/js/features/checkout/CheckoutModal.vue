@@ -3,7 +3,9 @@ import { useForm } from '@inertiajs/vue3';
 import { nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
 import { overlayHeaders } from '../cart/cart-overlay';
 import OrderSummary from '../orders/OrderSummary.vue';
+import { checkoutDraft, clearCheckoutDraft } from './checkout-draft';
 import type { CheckoutReview } from './checkout.types';
+import { phoneError, phoneHint } from './phone';
 
 const open = defineModel<boolean>('open', { required: true });
 const emit = defineEmits<{ 'back-to-cart': [] }>();
@@ -17,7 +19,7 @@ const loading = ref(false);
 const reviewError = ref('');
 const submitError = ref('');
 const notice = ref('');
-const form = useForm({ customer_name: '', customer_phone: '', delivery_address: '', notes: '' });
+const form = useForm({ ...checkoutDraft });
 let reviewRequest: AbortController | null = null;
 
 const inputClass =
@@ -40,6 +42,11 @@ function syncDialog() {
     }
 }
 
+watch(
+    () => form.data(),
+    (data) => Object.assign(checkoutDraft, data),
+);
+
 onMounted(syncDialog);
 watch(open, syncDialog, { flush: 'post' });
 onBeforeUnmount(() => reviewRequest?.abort());
@@ -47,7 +54,7 @@ onBeforeUnmount(() => reviewRequest?.abort());
 function reset() {
     reviewRequest?.abort();
     reviewRequest = null;
-    form.resetAndClearErrors();
+    form.clearErrors();
     review.value = null;
     reviewError.value = '';
     submitError.value = '';
@@ -110,6 +117,12 @@ async function reviewOrder() {
     form.clearErrors();
     notice.value = '';
     submitError.value = '';
+    const invalidPhone = phoneError(form.customer_phone);
+    if (invalidPhone) {
+        form.setError('customer_phone', invalidPhone);
+        await moveTo('delivery', true);
+        return;
+    }
     await moveTo('review');
     await loadReview();
 }
@@ -130,6 +143,7 @@ function placeOrder() {
         preserveScroll: (page) => page.component !== 'Store/Confirmation',
         onSuccess: async (page) => {
             if (page.component === 'Store/Confirmation') {
+                clearCheckoutDraft();
                 dialog.value?.close();
                 return;
             }
@@ -223,13 +237,13 @@ function showSubmitError() {
                         v-model="form.customer_phone"
                         name="customer_phone"
                         type="tel"
-                        autocomplete="tel"
-                        minlength="7"
-                        maxlength="40"
+                        autocomplete="tel-national"
+                        inputmode="numeric"
+                        maxlength="9"
                         required
                         :class="inputClass"
                         :aria-invalid="Boolean(form.errors.customer_phone)"
-                        :aria-describedby="form.errors.customer_phone ? `${id}-customer-phone-error` : undefined"
+                        :aria-describedby="`${id}-customer-phone-${form.errors.customer_phone ? 'error' : 'hint'}`"
                     />
                     <p
                         v-if="form.errors.customer_phone"
@@ -238,6 +252,7 @@ function showSubmitError() {
                     >
                         {{ form.errors.customer_phone }}
                     </p>
+                    <p v-else :id="`${id}-customer-phone-hint`" class="text-sm text-shop-muted">{{ phoneHint }}</p>
                 </div>
                 <div class="grid gap-1">
                     <label :for="`${id}-delivery-address`" class="text-sm font-semibold">Delivery address</label>

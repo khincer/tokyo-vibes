@@ -193,7 +193,7 @@ onBeforeUnmount(() => {
                     class="min-h-11 w-full rounded-lg bg-shop-accent px-4 text-sm font-semibold text-white hover:bg-shop-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-shop-accent disabled:opacity-60"
                     @click="openCheckout"
                 >
-                    Place order
+                    Continue to checkout
                 </button>
             </div>
         </section>

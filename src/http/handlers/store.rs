@@ -2,7 +2,7 @@ use laravel::axum::http::Uri;
 use laravel::config::Section;
 use laravel::inertia::{self, props};
 use laravel::prelude::*;
-use laravel::validation::ValidRequest;
+use laravel::validation::{Field, RuleError, ValidRequest, ValidationRule};
 use serde::Serialize;
 
 use crate::checkout::{self, Capture, CartLine, Customer, Offer, Review};
@@ -39,6 +39,28 @@ pub struct UpdateItem {
     quantity: i32,
 }
 
+struct PhoneNumber;
+
+impl ValidationRule for PhoneNumber {
+    async fn validate(&self, field: &Field<'_>) -> Result<(), RuleError> {
+        match field.value.and_then(|value| value.as_str()) {
+            Some(phone) if is_real_phone_number(phone) => Ok(()),
+            _ => Err(field.reject("Enter a real phone number, such as 8812 3456.")),
+        }
+    }
+}
+
+fn is_real_phone_number(phone: &str) -> bool {
+    if !phone.chars().all(|c| c.is_ascii_digit() || " -".contains(c)) {
+        return false;
+    }
+    let digits: Vec<u8> = phone.bytes().filter(u8::is_ascii_digit).collect();
+    digits.len() == 8
+        && !digits.iter().all(|digit| *digit == digits[0])
+        && digits != b"12345678"
+        && digits != b"87654321"
+}
+
 #[laravel::input]
 #[validate(anyone)]
 pub struct PlaceOrder {
@@ -46,7 +68,7 @@ pub struct PlaceOrder {
     checkout_key: String,
     #[validate(required, max_length(120))]
     customer_name: String,
-    #[validate(required, min_length(7), max_length(40))]
+    #[validate(required, max_length(40), PhoneNumber)]
     customer_phone: String,
     #[validate(required, max_length(320))]
     delivery_address: String,

@@ -24,6 +24,7 @@ struct Product {
     image_path: Option<String>,
     requires_variant: bool,
     is_active: bool,
+    category: String,
 }
 
 #[derive(db::FromRow, Serialize)]
@@ -45,6 +46,8 @@ pub(super) struct ProductView {
     collection_ids: Option<Vec<i64>>,
 }
 
+pub(super) const CATEGORIES: [&str; 4] = ["shirt", "mug", "sweater", "cap"];
+
 #[laravel::query]
 #[derive(Default, Serialize)]
 pub struct CatalogFilters {
@@ -52,6 +55,7 @@ pub struct CatalogFilters {
     search: Option<String>,
     #[validate(max_length(160))]
     collection: Option<String>,
+    category: Option<String>,
     status: Option<String>,
     sort: Option<String>,
     #[serde(skip_serializing)]
@@ -88,6 +92,7 @@ pub(super) async fn product_index(
         .map(|value| value.trim().to_owned())
         .filter(|value| !value.is_empty());
     filters.collection = filters.collection.filter(|value| !value.is_empty());
+    filters.category = filters.category.filter(|value| CATEGORIES.contains(&value.as_str()));
     filters.status = filters
         .status
         .filter(|value| admin && matches!(value.as_str(), "active" | "inactive"));
@@ -138,6 +143,17 @@ async fn visibility_counts(filters: &mut CatalogFilters) -> laravel::Result<Visi
         active,
         inactive: all - active,
     })
+}
+
+pub(super) async fn stocked_categories() -> laravel::Result<Vec<String>> {
+    let products = product_query(false, &CatalogFilters::default())
+        .get::<Product>()
+        .await?;
+    Ok(CATEGORIES
+        .into_iter()
+        .filter(|category| products.iter().any(|product| product.category == *category))
+        .map(str::to_owned)
+        .collect())
 }
 
 pub async fn show(Params(path): Params<ProductSlug>) -> laravel::Result<Page> {
@@ -219,12 +235,16 @@ fn product_query(admin: bool, filters: &CatalogFilters) -> db::Builder {
         "image_path",
         "requires_variant",
         "is_active",
+        "category",
     ]);
     query = query.filter(col("currency").eq(crate::checkout::CURRENCY));
     if !admin || filters.status.as_deref() == Some("active") {
         query = query.filter(col("is_active").eq(true));
     } else if filters.status.as_deref() == Some("inactive") {
         query = query.filter(col("is_active").eq(false));
+    }
+    if let Some(category) = &filters.category {
+        query = query.filter(col("category").eq(category.as_str()));
     }
     if let Some(search) = &filters.search {
         query = query.filter(db::raw!("strpos(lower(name), lower({search})) > 0"));

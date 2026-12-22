@@ -3,11 +3,13 @@ import { Head, Link, router } from '@inertiajs/vue3';
 import { computed, ref, watch } from 'vue';
 import StorefrontLayout from '../../layouts/StorefrontLayout.vue';
 import type { CatalogPageProps } from './catalog.types';
-import { catalogUrl } from './catalog-url';
+import { catalogQuery, catalogUrl } from './catalog-url';
+import { categories } from './categories';
 import ProductGrid from './ProductGrid.vue';
 
 const props = defineProps<CatalogPageProps>();
 const search = ref(props.filters.search ?? '');
+const category = ref(props.filters.category ?? '');
 const collection = ref(props.filters.collection ?? '');
 const sort = ref(props.filters.sort ?? '');
 const filtering = ref(false);
@@ -16,13 +18,15 @@ watch(
     () => props.filters,
     (filters) => {
         search.value = filters.search ?? '';
+        category.value = filters.category ?? '';
         collection.value = filters.collection ?? '';
         sort.value = filters.sort ?? '';
     },
 );
 
 const activeCollection = computed(() => props.collections.find(({ slug }) => slug === props.filters.collection));
-const hasFilters = computed(() => Boolean(props.filters.search || props.filters.collection));
+const browsing = computed(() => catalogQuery(props.filters, props.pagination.page));
+const hasFilters = computed(() => Boolean(props.filters.search || props.filters.category || props.filters.collection));
 const control =
     'min-h-11 w-full rounded-lg border border-shop-control bg-shop-surface px-3 py-2 text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-shop-accent';
 const pageLink =
@@ -31,7 +35,12 @@ const pageLink =
 function applyFilters() {
     if (filtering.value) return;
     router.get(
-        catalogUrl({ search: search.value, collection: collection.value, sort: sort.value }),
+        catalogUrl({
+            search: search.value,
+            category: category.value,
+            collection: collection.value,
+            sort: sort.value,
+        }),
         {},
         {
             preserveState: true,
@@ -76,6 +85,15 @@ function applyFilters() {
                         />
                     </div>
                     <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
+                        <div class="grid min-w-0 gap-1">
+                            <label for="catalog-category" class="text-sm font-semibold">Category</label>
+                            <select id="catalog-category" v-model="category" :class="control" name="category">
+                                <option value="">All categories</option>
+                                <option v-for="entry in categories" :key="entry.value" :value="entry.value">
+                                    {{ entry.label }}
+                                </option>
+                            </select>
+                        </div>
                         <div class="grid min-w-0 gap-1">
                             <label for="catalog-collection" class="text-sm font-semibold">Collection</label>
                             <select id="catalog-collection" v-model="collection" :class="control" name="collection">
@@ -128,12 +146,12 @@ function applyFilters() {
                     <p class="mt-2 text-shop-muted">
                         {{
                             hasFilters
-                                ? 'Try a different search or choose another collection.'
+                                ? 'Try a different search, category or collection.'
                                 : 'Check back later to browse the shop.'
                         }}
                     </p>
                 </div>
-                <ProductGrid v-else :products="products" :currency="currency" eager />
+                <ProductGrid v-else :products="products" :currency="currency" :browsing="browsing" eager />
 
                 <nav
                     v-if="pagination.last_page > 1"

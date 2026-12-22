@@ -14,4 +14,5 @@ export interface OfferPageProps {
     currency: string;
     collections: CollectionWithImages[];
     slides: OfferSlide[];
+    stockedCategories: string[];
 }

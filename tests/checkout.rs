@@ -484,7 +484,40 @@ fn details(key: &str) -> [(&str, &str); 4] {
     [
         ("checkout_key", key),
         ("customer_name", "Test shopper"),
-        ("customer_phone", "15551234567"),
+        ("customer_phone", "88123456"),
         ("delivery_address", "Test address"),
     ]
+}
+
+#[laravel::test]
+async fn checkout_rejects_placeholder_and_malformed_phone_numbers(app: Application) -> laravel::Result<()> {
+    let key = "k".repeat(48);
+    for phone in [
+        "00000000",
+        "1111 1111",
+        "12345678",
+        "87654321",
+        "8812345",
+        "881234567",
+        "+505 8812 3456",
+        "(505) 8812 3456",
+        "8812-abcd",
+        "88+123456",
+    ] {
+        let mut fields = details(&key);
+        fields[2] = ("customer_phone", phone);
+        app.post("/checkout")
+            .form(fields)
+            .await
+            .assert_invalid(&["customer_phone"]);
+    }
+    for phone in ["88123456", "8812 3456", "8812-3456"] {
+        let mut fields = details(&key);
+        fields[2] = ("customer_phone", phone);
+        app.post("/checkout")
+            .form(fields)
+            .await
+            .assert_valid(&["customer_phone"]);
+    }
+    Ok(())
 }

@@ -704,3 +704,70 @@ async fn homepage_limits_cards_without_limiting_the_catalog_or_configured_slides
         .equals("collections.3.slug", "third-drop");
     Ok(())
 }
+
+#[laravel::test]
+async fn the_shop_filters_by_category(app: Application) -> laravel::Result<()> {
+    product("plain-shirt", true).await?;
+    let mug = product("tea-mug", true).await?;
+    db::query!("UPDATE products SET category = 'mug' WHERE id = {mug}")
+        .update()
+        .await?;
+
+    app.get("/products?category=mug")
+        .await
+        .assert_inertia()
+        .equals("filters.category", "mug")
+        .has_count("products", 1)
+        .equals("products.0.slug", "tea-mug");
+    for path in ["/products?category=hat", "/products?category="] {
+        app.get(path).await.assert_inertia().has_count("products", 2);
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_home_page_reports_stocked_categories(app: Application) -> laravel::Result<()> {
+    product("plain-shirt", true).await?;
+    let mug = product("hidden-mug", false).await?;
+    db::query!("UPDATE products SET category = 'mug' WHERE id = {mug}")
+        .update()
+        .await?;
+
+    app.get("/")
+        .await
+        .assert_inertia()
+        .has_count("stockedCategories", 1)
+        .equals("stockedCategories.0", "shirt");
+    Ok(())
+}
+
+#[laravel::test]
+async fn admins_store_only_known_categories(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().state(|user, _| user.is_admin(true)).create().await?;
+    app.post("/admin/products")
+        .acting_as(&admin)
+        .form([("name", "Night mug"), ("price_cents", "1000"), ("category", "mug")])
+        .await
+        .assert_redirect();
+    let id: i64 = db::query!("SELECT id FROM products WHERE category = 'mug'")
+        .scalar()
+        .await?
+        .expect("created mug");
+    let path = format!("/admin/products/{id}");
+    app.patch(&path)
+        .acting_as(&admin)
+        .form([("category", "hat")])
+        .await
+        .assert_invalid(&["category"]);
+    app.patch(&path)
+        .acting_as(&admin)
+        .form([("is_active", "false")])
+        .await
+        .assert_redirect();
+    app.get("/admin/products")
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .equals("products.0.category", "mug");
+    Ok(())
+}

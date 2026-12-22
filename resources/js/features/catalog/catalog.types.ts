@@ -25,6 +25,7 @@ export interface CatalogCollection {
 
 export interface CatalogFilters {
     search: string | null;
+    category: string | null;
     collection: string | null;
     sort: string | null;
 }

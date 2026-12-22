@@ -56,6 +56,7 @@ export interface AdminProduct {
     slug: string;
     description: string;
     price_cents: number;
+    category: string;
     requires_variant: boolean;
     is_active: boolean;
     image_path: string | null;

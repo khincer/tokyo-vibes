@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useForm } from '@inertiajs/vue3';
 import { ref, useId } from 'vue';
+import { categories } from '../catalog/categories';
 import AdminFieldError from './AdminFieldError.vue';
 import type { AdminCollection, AdminProduct } from './admin.types';
 import { dialogActions, checkboxClass, fieldClass, inputClass, primaryButton, secondaryButton } from './admin.ui';
@@ -12,6 +13,7 @@ const price = ref<number | string>(props.product ? props.product.price_cents / 1
 const form = useForm({
     name: props.product?.name ?? '',
     description: props.product?.description ?? '',
+    category: props.product?.category ?? 'shirt',
     price_cents: props.product?.price_cents ?? 0,
     requires_variant: props.product?.requires_variant ?? false,
     is_active: props.product?.is_active ?? false,
@@ -91,6 +93,23 @@ function toggleVisibility() {
                 />
                 <AdminFieldError :id="id + '-price-error'" :message="form.errors.price_cents" />
             </div>
+        </div>
+        <div :class="fieldClass">
+            <label :for="id + '-category'" class="text-sm font-semibold">Category</label>
+            <select
+                :id="id + '-category'"
+                v-model="form.category"
+                :class="inputClass"
+                name="category"
+                required
+                :aria-invalid="Boolean(form.errors.category)"
+                :aria-describedby="form.errors.category ? id + '-category-error' : undefined"
+            >
+                <option v-for="category in categories" :key="category.value" :value="category.value">
+                    {{ category.label }}
+                </option>
+            </select>
+            <AdminFieldError :id="id + '-category-error'" :message="form.errors.category" />
         </div>
         <div v-if="!product" :class="fieldClass">
             <label :for="id + '-image'" class="text-sm font-semibold">

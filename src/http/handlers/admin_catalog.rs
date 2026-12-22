@@ -35,6 +35,8 @@ pub struct NewProduct {
     price_cents: i64,
     requires_variant: Option<bool>,
     is_active: Option<bool>,
+    #[validate(one_of("shirt", "mug", "sweater", "cap"))]
+    category: Option<String>,
     #[validate(bail, max_items(100), distinct)]
     collection_ids: Option<Vec<i64>>,
     #[validate(image, mimes("jpeg", "png", "webp"), max_kilobytes(2048))]
@@ -52,6 +54,8 @@ pub struct PatchProduct {
     price_cents: Sometimes<i64>,
     requires_variant: Sometimes<bool>,
     is_active: Sometimes<bool>,
+    #[validate(required, one_of("shirt", "mug", "sweater", "cap"))]
+    category: Sometimes<String>,
     #[validate(bail, max_items(100), distinct)]
     collection_ids: Option<Vec<i64>>,
 }
@@ -111,12 +115,13 @@ async fn create_product(form: &NewProduct, image_path: Option<&str>) -> laravel:
     let description = form.description.as_deref().unwrap_or_default();
     let requires_variant = form.requires_variant.unwrap_or(false);
     let is_active = form.is_active.unwrap_or(true);
+    let category = form.category.as_deref().unwrap_or("shirt");
     db::transaction(async |tx| {
         for slug in catalog::slug_candidates(&form.name, "product") {
             let id = db::query!(
                 tx,
-                "INSERT INTO products (name, slug, description, price_cents, requires_variant, is_active, image_path)
-                 VALUES ({form.name}, {slug}, {description}, {form.price_cents}, {requires_variant}, {is_active}, {image_path})
+                "INSERT INTO products (name, slug, description, price_cents, requires_variant, is_active, image_path, category)
+                 VALUES ({form.name}, {slug}, {description}, {form.price_cents}, {requires_variant}, {is_active}, {image_path}, {category})
                  ON CONFLICT (slug) DO NOTHING RETURNING id"
             )
             .insert_returning_id()
@@ -148,13 +153,14 @@ pub async fn update(
     let price_cents = form.price_cents.present().copied();
     let requires_variant = form.requires_variant.present().copied();
     let is_active = form.is_active.present().copied();
+    let category = form.category.present().map(String::as_str);
     let updated = db::transaction(async |tx| {
         let updated = db::query!(
             tx,
             "UPDATE products SET name = COALESCE({name}, name),
              description = COALESCE({description}, description), price_cents = COALESCE({price_cents}, price_cents),
              requires_variant = COALESCE({requires_variant}, requires_variant),
-             is_active = COALESCE({is_active}, is_active), updated_at = now()
+             is_active = COALESCE({is_active}, is_active), category = COALESCE({category}, category), updated_at = now()
              WHERE id = {path.product_id} AND currency = 'NIO'"
         )
         .update()

@@ -4,7 +4,13 @@ import { formatMoney } from '../../lib/format-money';
 import type { CatalogProduct } from './catalog.types';
 import ProductMedia from './ProductMedia.vue';
 
-defineProps<{ products: CatalogProduct[]; currency: string; eager?: boolean; compact?: boolean }>();
+defineProps<{
+    products: CatalogProduct[];
+    currency: string;
+    eager?: boolean;
+    compact?: boolean;
+    browsing?: string;
+}>();
 </script>
 
 <template>
@@ -18,7 +24,7 @@ defineProps<{ products: CatalogProduct[]; currency: string; eager?: boolean; com
     >
         <li v-for="(product, index) in products" :key="product.id" class="min-w-0">
             <Link
-                :href="`/products/${encodeURIComponent(product.slug)}`"
+                :href="`/products/${encodeURIComponent(product.slug)}${browsing ?? ''}`"
                 class="group block h-full overflow-hidden border border-shop-line bg-shop-surface hover:border-shop-control focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-shop-accent"
                 :class="compact ? 'rounded-xl' : 'rounded-2xl'"
             >

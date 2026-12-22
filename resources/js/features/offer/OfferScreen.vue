@@ -2,6 +2,7 @@
 import { Head, Link } from '@inertiajs/vue3';
 import StorefrontLayout from '../../layouts/StorefrontLayout.vue';
 import { catalogUrl } from '../catalog/catalog-url';
+import CategoryRow from '../catalog/CategoryRow.vue';
 import ProductGrid from '../catalog/ProductGrid.vue';
 import CollectionGrid from '../collections/CollectionGrid.vue';
 import OfferCarousel from './OfferCarousel.vue';
@@ -70,6 +71,11 @@ defineProps<OfferPageProps>();
                 <p v-else class="rounded-xl border border-shop-line bg-shop-surface px-3 py-2 text-sm text-shop-muted">
                     No collections available yet.
                 </p>
+            </section>
+
+            <section aria-labelledby="categories-heading" class="min-w-0">
+                <h2 id="categories-heading" class="mb-2 text-base font-semibold sm:text-lg">Shop by category</h2>
+                <CategoryRow :stocked="stockedCategories" />
             </section>
         </div>
     </StorefrontLayout>
